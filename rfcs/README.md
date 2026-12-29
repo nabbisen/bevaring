@@ -46,9 +46,7 @@ The next free number is **003**.
 
 ### Accepted
 
-| RFC | Title | Milestone | Implementation |
-|---|---|---|---|
-| [001](./accepted/001-foundation-and-walking-skeleton.md) | Foundation and walking skeleton | 0.1.0 | Built by the architect; see [ADR 0002](../docs/src/adr/0002-architect-builds-the-foundation.md) |
+None.
 
 ### Proposed
 
@@ -64,6 +62,7 @@ each is written when its milestone is next.
 | RFC | Title | Shipped in |
 |---|---|---|
 | [000](./done/000-rfc-lifecycle-policy.md) | RFC lifecycle policy | Adopted at project start |
+| [001](./done/001-foundation-and-walking-skeleton.md) | Foundation and walking skeleton | 0.1.0. Built by the architect; see [ADR 0002](../docs/src/adr/0002-architect-builds-the-foundation.md) |
 
 ### Archive
 

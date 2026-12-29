@@ -1,6 +1,6 @@
 # RFC 001 — Foundation and walking skeleton
 
-**Status.** Accepted.
+**Status.** Implemented. Shipped in 0.1.0.
 **Tracks.** Milestone 0.1.0 of the [roadmap](../../ROADMAP.md). The
 requirements it serves are listed under [Requirements served](#requirements-served).
 **Touches.** The whole repository: the workspace and its six crates, the
@@ -8,8 +8,8 @@ first migration, the static files, the tools and gates, the continuous
 integration workflow, and the documentation.
 
 **Approval.** Design: the architect, 2026-12-29. Milestone: 0.1.0 is the
-kickoff of the project, which the project owner ordered. The owner's
-review of the result is the authorization to release it.
+kickoff of the project, which the project owner ordered. The owner
+authorized the release on 2026-12-30.
 
 **Implementation.** By the architect, as one piece, without handoff
 documents. The reason is recorded in

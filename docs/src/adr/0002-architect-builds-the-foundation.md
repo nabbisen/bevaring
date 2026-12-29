@@ -25,7 +25,7 @@ in kind from the ones after it:
 ## Decision
 
 1. **Milestone 0.1.0 is designed and built by the architect**, as one
-   piece: [RFC 001](https://github.com/nabbisen/bevaring/blob/main/rfcs/accepted/001-foundation-and-walking-skeleton.md).
+   piece: [RFC 001](https://github.com/nabbisen/bevaring/blob/main/rfcs/done/001-foundation-and-walking-skeleton.md).
    It has no handoff documents.
 2. **From milestone 0.2.0 on, every RFC is implemented by the development
    team from handoffs.** The architect designs, answers questions and

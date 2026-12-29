@@ -10,11 +10,14 @@ prefix.
 
 ## [Unreleased]
 
-This will be released as **0.1.0**, "Foundation", when the project owner
-authorizes it. It runs on a developer's machine with fictional
-demonstration data and must not hold real customer data. It is built and
-tested with the versions pinned in `tools/versions.toml`, `Cargo.lock`
-and `package-lock.json`.
+Nothing yet.
+
+## [0.1.0] - 2026-12-30
+
+**"Foundation"**, the first release. It runs on a developer's machine
+with fictional demonstration data and must not hold real customer data.
+It is built and tested with the versions pinned in `tools/versions.toml`,
+`Cargo.lock` and `package-lock.json`.
 
 ### Added
 
@@ -111,7 +114,7 @@ and `package-lock.json`.
 ### Migrations
 
 - `0001_foundation` creates the schema. There is nothing to upgrade from.
-  Once 0.1.0 is released, that file is never edited, and a gate holds it
+  From this release on that file is never edited, and a gate holds it
   to its checksum.
 - The local database is the only database there is, and it holds nothing
   that cannot be made again: `python3 -B tools/dev.py reset` removes it,
