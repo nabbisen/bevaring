@@ -22,6 +22,7 @@ How records are written and changed is itself a decision:
 | [0010](0010-versioning-and-releases.md) | Versions, releases and the schedule without a calendar | Accepted |
 | [0011](0011-identifiers-and-time.md) | Identifiers are UUIDs of version 7; time is an instant in UTC | Accepted |
 | [0012](0012-quality-gates-as-code.md) | The quality gates are code, and the same code runs everywhere | Accepted |
+| [0013](0013-local-server-through-the-runtimes-interface.md) | The tools start the local server through the runtime's interface for programs | Accepted |
 
 ## Who decides
 

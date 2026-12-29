@@ -15,9 +15,10 @@
 //! 7. add the security headers that every response carries.
 //!
 //! Every request gets its answer from this pipeline, also one that cannot
-//! be answered with a page: [`handler::malformed`] answers a request that
-//! could not be read, and [`handler::misconfigured`] answers every request
-//! of a Worker whose configuration is not usable. Both go through step 7.
+//! be answered with a page: [`handler::misconfigured`] answers every
+//! request of a Worker whose configuration is not usable, and
+//! [`handler::malformed`] answers a request that could not be read. Both
+//! go through step 7.
 //!
 //! The pipeline is plain Rust and is tested without the Workers runtime.
 //! The `entry` module, which exists only in a build for that runtime, reads
@@ -31,6 +32,7 @@ pub mod log;
 pub mod request;
 pub mod response;
 pub mod route;
+pub mod secret;
 
 #[cfg(target_arch = "wasm32")]
 mod entry;

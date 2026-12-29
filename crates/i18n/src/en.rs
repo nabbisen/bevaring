@@ -73,7 +73,7 @@ impl Phrases for English {
     }
 
     fn rule_version(&self, key: &str, version: u32) -> String {
-        format!("Rule {key}, version {version}")
+        format!("Rule {key} (version {version})")
     }
 
     fn evaluated_at(&self, date_time: &str) -> String {

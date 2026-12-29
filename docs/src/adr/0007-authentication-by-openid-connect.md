@@ -92,8 +92,10 @@ against publishing a local server under another name.
   because there is no real sign-in before it. The roadmap says so.
 - The key protects a developer against pages of other sites and against
   a site that points its own name at the loopback address: neither can
-  present the cookie. It does not separate the programs of one machine,
-  because a browser keeps cookies by host and not by port. The
+  present the cookie. It does not separate the servers, the programs or
+  the users of one machine: a browser keeps cookies by host and not by
+  port, and sends the cookie, and with it the key, to every local server
+  it visits. The
   [security design](../design/security.md#the-local-development-server)
   states exactly what is protected and what is not.
 - The cookie of development sign-in is not the session of point 3. It
@@ -125,3 +127,12 @@ against publishing a local server under another name.
   date ([DEC-18](../requirements/open-decisions.md)). The roadmap decides
   what is built when; the wording here was corrected in three places to
   agree with it. What is decided, points 1 to 7, is unchanged.
+- **2026-12-30.** This record said that the key does not separate the
+  programs of one machine. The audit before the first release showed
+  what that means in full: another local server that the browser visits
+  receives the key
+  ([validation record](../design/validation.md#run-6--the-security-audit-before-the-first-release-2026-12-30)).
+  The consequence was reworded to say so. What is decided is unchanged.
+  How the tools start the local server, so that the key stays the only
+  way in, is
+  [ADR 0013](0013-local-server-through-the-runtimes-interface.md).

@@ -44,6 +44,7 @@
   - [0010 Versioning and releases](./adr/0010-versioning-and-releases.md)
   - [0011 Identifiers and time](./adr/0011-identifiers-and-time.md)
   - [0012 Quality gates as code](./adr/0012-quality-gates-as-code.md)
+  - [0013 The local server through the runtime's interface](./adr/0013-local-server-through-the-runtimes-interface.md)
 
 # Build and steer
 

@@ -76,13 +76,17 @@ fn a_role_without_pages_gets_no_link_that_would_be_refused() {
     let linked = texts(&english, "main .organizations a");
     assert_eq!(linked, ["Initech"]);
     let text = main_text(&english);
+    // The role is named before what is said about it.
     assert!(
-        text.contains("Acme Cloud There is no page for this role yet."),
+        text.contains("Acme Cloud Organization administrator There is no page for this role yet."),
         "{text}"
     );
-    assert!(text.contains("Organization administrator"), "{text}");
-    assert!(text.contains("Integration operator"), "{text}");
-    assert!(text.contains("Read-only member"), "{text}");
+    assert!(
+        text.contains("Globex Integration operator There is no page for this role yet."),
+        "{text}"
+    );
+    // A role that can open the page gets the link and no such sentence.
+    assert!(text.ends_with("Initech Read-only member"), "{text}");
 }
 
 #[test]

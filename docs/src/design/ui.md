@@ -50,6 +50,41 @@ Every page has the same structure, in the same order:
 The organization is always visible on a page that shows its data, so that
 somebody who works for two organizations cannot mistake one for the other.
 
+## Narrow windows and large text
+
+A page is read in a narrow window, on a small screen, and at four times
+the size of its text. What holds then:
+
+- **The page never scrolls sideways.** Its parts wrap. A table that does
+  not fit scrolls inside its own region. The region carries the name of
+  the table, and the keyboard reaches and scrolls it.
+- **A word stays whole.** A word is broken only when it is longer than
+  the line it stands on. That happens to a long name or address from a
+  customer's system and, in the narrowest window, to the identifier of a
+  rule. It happens to nothing the catalogue says.
+- **A cell keeps its natural units.** A column is never narrower than a
+  short label. A value in a cell is not broken between the letters of a
+  Japanese phrase or of a date. The cell that names a row holds a name
+  from a customer's system and breaks as running text does. Long free
+  text therefore names the row or stands outside the table; it is never a
+  value in a cell.
+- **A heading stays next to its column.** Headings stand on the line
+  above the values. A heading that is a phrase is marked as one
+  (`class="phrase"`) and gets room for a few words in a line, so that the
+  row of headings stays a few lines high in the narrowest window.
+- **A caption is read without scrolling.** It is as wide as the region
+  and not as the table. What it says beyond the name of the table stands
+  on a line of its own.
+- **Paper says what the screen says.** A printed page leaves out the
+  navigation and nothing else: the organization, the person and the
+  notice of demonstration data are printed.
+
+These rules live in the stylesheet. Whether a page keeps them shows only
+where a browser lays it out, and no gate does that yet. Before a release
+the pages are measured and looked at in a browser, and the result is
+recorded:
+[Run 5](./validation.md#run-5--are-the-pages-readable-where-a-browser-lays-them-out-2026-12-30).
+
 ## Addresses
 
 - **A page has one address.** There are no aliases, and no address
@@ -87,7 +122,7 @@ The baseline is WCAG 2.2, level AA.
 | Keyboard operation with a visible focus | Only links exist so far; the focus style is in the stylesheet |
 | Contrast of text and of meaningful graphics | The `policy` gate computes the ratios of the stylesheet, in both colour schemes |
 | No meaning by colour alone | States have a symbol and a text |
-| Text can be enlarged and reflows | Relative units; tables scroll inside their own container |
+| Text can be enlarged, and the page does not scroll sideways | Relative units, and the rules of [narrow windows and large text](#narrow-windows-and-large-text). Measured in a browser before a release; no gate renders the pages yet |
 | Respect for the reader's settings | Light and dark schemes, forced colours and print are styled |
 
 Automatic checks do not prove that a page is usable with assistive

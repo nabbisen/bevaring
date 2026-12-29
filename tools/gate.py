@@ -121,7 +121,7 @@ def gate_wasm() -> None:
 
 
 def gate_e2e() -> None:
-    """The built Worker keeps its promises in the local Workers runtime."""
+    """The built Worker, and the local server that the tools start, keep their promises in the local Workers runtime."""
     if "wasm" not in PASSED:
         dev.build(release=True)
     if e2e.main() != 0:

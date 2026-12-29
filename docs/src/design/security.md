@@ -17,12 +17,12 @@ see it; later, the credentials of connected systems and the audit record.
 
 | Who | What they might try | What stops it |
 |---|---|---|
-| Somebody without an account | Read any page; learn which tenants or pages exist | Nothing is served without a signed-in person, and the refusal is the same for every address |
+| Somebody without an account | Read any page; learn which tenants or pages exist | No page is served without a signed-in person, and the refusal is the same for every address. Only the stylesheet and the icon, which hold nothing of a tenant, are served to everybody |
 | A member of tenant A | Read tenant B by changing an address or an identifier | A tenant scope exists only for an active membership; every statement is keyed by the tenant; the refusal is the same "not found" as for something that does not exist |
 | A member with a narrow account scope | Read an account that is not theirs | The account scope is applied in the same statements as the tenant key |
 | A member whose role lacks a permission | Open a page of that permission | The use case requires the permission; the refusal names what is missing |
-| A web page on another site, open in the developer's browser | Read the local demonstration through that browser, or make it act | Development sign-in needs a key that only the developer's browser holds, in a cookie the browser does not send with a request another site makes by itself; there is no state-changing request yet. See [The local development server](#the-local-development-server) |
-| Another program on the developer's machine | Read the local demonstration | Not defended, and said so: see [the limits of the local server](#what-the-key-does-not-do) |
+| A web page on another site, open in the developer's browser | Read the local demonstration through that browser, or make it act | Development sign-in needs a key, held in a cookie that the browser does not send with a request another site makes by itself; the local server offers such a page no debugger and no data explorer; there is no state-changing request yet. See [The local development server](#the-local-development-server) |
+| Another program, another local server or another user on the developer's machine | Read the local demonstration | Not defended, and said so: see [the limits of the local server](#what-the-key-does-not-do) |
 | Text from a source system | Inject markup or script into a page | The renderer escapes text and attributes; the content security policy allows no script |
 | A dependency | Bring in a vulnerability, a licence problem, or code from an unknown place | Lock files, pinned versions, the `deny` gate, checked registry sources |
 | A contributor, by mistake | Commit a secret or a private path to this public repository | The `policy` gate scans every file that would be committed |
@@ -50,14 +50,27 @@ find out which addresses exist. One address is answered before anybody is
 signed in: the address of sign-in itself. It is answered only to a request
 that presents the key, and refused like every other address otherwise.
 
-Two kinds of request never reach step 1, and are answered by the same
-code with the same headers and a log record:
+Two answers are given before the steps begin. The same code builds them,
+with the same headers and a log record:
 
-- **A request that cannot be read** — an address or a header field that
-  is not what HTTP allows — gets 400. Nothing of it is used except its
-  method.
 - **Every request of a Worker whose configuration is not usable** gets
-  500, with the reason in the log and not on the page.
+  500, with the reason in the log and not on the page. The configuration
+  is looked at first: such a Worker serves nothing, whatever is asked of
+  it. The page is in the language the request asks for, or in the default
+  language when the request cannot be read.
+- **A request that cannot be read** — a method, an address or a header
+  field that is not what HTTP allows — gets 400. Nothing of it is used
+  except its method.
+
+The Worker reads the method, the address and the header fields of a
+request itself. It hands the request to no library that stops at a value
+it does not know, and the lints of the workspace forbid the constructs
+that panic ([ADR 0012](../adr/0012-quality-gates-as-code.md)).
+
+These steps are what the Worker does. On a developer's machine the
+platform's development runtime stands in front of the Worker and answers
+a few requests by itself:
+[what the runtime answers by itself](#what-the-runtime-answers-by-itself).
 
 ## Authentication
 
@@ -133,47 +146,73 @@ Decided in [ADR 0007](../adr/0007-authentication-by-openid-connect.md).
 | `Vary` | `Accept-Language, Cookie` | The response depends on both |
 | `Strict-Transport-Security` | `max-age=31536000` | Outside the local environment only, where the site is served over TLS |
 
-Static files are served by the platform without running the Worker. Their
-headers are in `public/_headers`.
+Static files are served by the platform without running the Worker, to
+everybody, signed in or not. They are the stylesheet and the icon, which
+hold nothing of a tenant; nothing that is not public belongs in `public/`.
+Their headers are in `public/_headers`.
 
 ## Input
 
-- **Built.** There is no state-changing request. `POST` and every other
-  method are refused before anything is read.
+- **Built.** No request changes anything on the server. `POST` and every
+  other method are refused before anything is read. What a request can
+  change is in the browser, and it is two cookies. `lang` with a supported
+  language is remembered there, also when another site links to such an
+  address; it chooses the language of the pages and nothing else. The
+  address of development sign-in, asked with the key, sets the cookie that
+  holds the key.
 - **Built.** A path is parsed into a typed route. A page has exactly one
   address; a trailing slash, another letter case or an extra segment is
   not that page. Identifiers must be canonical UUIDs; slugs must be valid
   slugs.
-- **Built.** Two query parameters are read. `lang` is accepted only when
-  it names a supported language. `key` is read at the address of
-  development sign-in and nowhere else: the key in the address of a page
-  signs nobody in.
+- **Built.** Two query parameters are read, and of a repeated parameter
+  the first one. `lang` is accepted only when it names a supported
+  language. `key` is used at the address of development sign-in and
+  nowhere else: the key in the address of a page signs nobody in.
 - **Built.** Two cookies exist, both `HttpOnly` and `SameSite=Lax`:
 
 | Cookie | Holds | Where |
 |---|---|---|
 | `bevaring_locale` | A language tag | Every environment; `Secure` outside the local one |
-| `bevaring_dev_key_PORT` | The key of development sign-in for the local server on that port | The local environment only; it lasts as long as the browser session, and is worth nothing once the server stops |
+| `bevaring_dev_key_PORT` | The key of development sign-in for the local server on that port. A server that is addressed without a port uses the name without the port, `bevaring_dev_key` | The local environment only; it lasts as long as the browser session, and is worth nothing once the server stops |
 
 - **Built.** A header that is not text, or a cookie of another
   application on the same host, never costs a request its own values:
-  cookies are read as bytes, one by one.
+  cookies are read as bytes, one by one, and of two cookies of one name
+  the first counts. The cookies are read from one `Cookie` field, which
+  is what a browser sends to the local server. When a client sends two
+  fields, the runtime joins them with a comma, and a cookie next to the
+  comma is no longer read as it was sent: such a client may find itself
+  not signed in. It is never signed in without the key.
 - **Milestone 0.2.0, before the first form:** anti-forgery tokens bound
   to the session, limits on size and content type, and typed validation
   with errors shown next to their fields.
 
 ## Errors and logs
 
-- **Built.** A person never sees an internal detail. An error page shows
-  a **reference**; the log entry of that request carries the same
-  reference and the detail.
+- **Built.** A page of the Worker never shows an internal detail. An
+  error page shows a **reference**; the log entry of that request carries
+  the same reference and the reason.
 - **Built.** The Worker writes one structured record per request: the
   reference, the method, the **pattern** of the route (never the concrete
   address), the status, an outcome label and the duration. A record
   contains no tenant, no identifier, no name, no query and no text from
-  the request. The end-to-end gate reads the real log and fails if one
-  does, or if the key of development sign-in appears anywhere in the
-  output of the server.
+  the request. The record of a request that failed also carries the
+  reason: the Worker's own words, or the message of the database driver.
+  The statements bind identifiers and slugs in their checked form and no
+  other value of a request.
+- **Built.** The end-to-end gate reads the whole output of every server
+  it starts, to its end. It fails if a record holds anything else, and if
+  the key or the user of development sign-in appears anywhere in that
+  output. Of `tools/dev.py serve` it reads everything the tool and its
+  server print, and the key is there once: in the link. It also starts a
+  server whose database cannot answer, and compares the reference on the
+  page with the reference in the record.
+- **Built, on a developer's machine only.** The local runtime prints a
+  line of its own for every request, next to the Worker's record: the
+  method, the path and the status. The path is the concrete one, with
+  the short name of an organization and the identifier of an account,
+  and without the query. The line goes to the terminal that started the
+  server and into no file. The gate fails if such a line holds a query.
 - **Milestone 0.2.0:** audit events, written in the same atomic batch as
   the change they describe ([SEC-AUD](../requirements/security.md)).
 
@@ -187,12 +226,21 @@ headers are in `public/_headers`.
 - **Built.** The repository contains no secret, and the checked-in
   Wrangler configuration describes the local environment only. It names
   no development user and no key: both are handed to the runtime for one
-  run, in a file that only the developer can read and that is removed
-  when the server stops. Files that hold secrets by convention are
-  ignored by Git and refused by the `policy` gate.
-- **Built.** A value of the configuration is never printed. The types
-  that hold the key show their kind and not their content, also in a
-  debug dump.
+  run, in a file that only the developer can read. The tool checks that
+  before it writes the key, and removes the file as soon as the server
+  has started. Files that hold secrets by convention are ignored by Git
+  and refused by the `policy` gate.
+- **Built.** The checked-in configuration gives a Worker no public
+  address. That the environment `local` exists on a developer's machine
+  only is a rule of the project, and nothing the Worker can check; this
+  keeps one mistaken command from publishing the configuration.
+- **Built.** A value of the configuration is never printed. A text that
+  is the key, or may be the key, is held in a type of its own, whose
+  debug form never shows it: the key of the configuration, what a request
+  presents as the key, and the cookie that carries it. A request as a
+  whole has a debug form that would show its address and its cookies, so
+  product code formats no value in its debug form at all. The `policy`
+  gate reads the sources for it.
 - **Built.** What is built is checked like what is committed. A compiler
   writes the paths of its sources into a module, and with them the home
   directory of whoever built it. A release build trims those paths, and
@@ -204,8 +252,90 @@ headers are in `public/_headers`.
 ## The local development server
 
 The demonstration runs on the developer's own machine and holds fictional,
-generated data. No real data belongs in a local database. The tools bind
-the server to the loopback address only.
+generated data. No real data belongs in a local database.
+
+**The local server is a development tool on a machine its developer
+trusts.** It keeps a web page of another site away from the
+demonstration. It is not a boundary between the programs, the servers or
+the users of that machine, and it is not meant to be reached from another
+one. The sections below say where the line is.
+
+### What the tools start
+
+`python3 -B tools/dev.py serve` starts the platform's development runtime
+through `tools/serve.mjs`, and not through the runtime's own command,
+because that command cannot switch off everything that has to be off:
+
+| The runtime offers | Why the tools switch it off |
+|---|---|
+| A debugger, on a port of its own and behind the port of the application | A client of the debugger is inside the Worker without sign-in, where the key and the database are. Every program of the machine, and a page of any other local server, could be that client |
+| An explorer of the local database and a store of captured requests, on the port of the application | A second way to the local data that does not pass sign-in |
+| A registry that announces the server to other local servers | One more open port, for something that is not used |
+| A log file of its own, kept for 30 days outside the working copy | A message about a request that failed names the address of the request, and the address of sign-in carries the key |
+| Watching the files of the Worker, and loading them again when one changes | A server that changes under a running session is harder to reason about than one that does not, and the file with the key is gone by then. The server serves what was built when it started |
+| A request to the platform, at the first start, for a description of the client, kept in a file | No page uses the description. Starting the local server sends nothing anywhere |
+
+The runtime's tools also take settings from the environment of whoever
+starts them: a debugger in the server's own process, a file with the
+runtime's whole configuration, a log of every step, variables of the
+Worker. **The project's tools hand none of these on.** A variable of the
+developer's shell whose name marks it as a setting of the runtime's
+tools, or of Node.js, does not reach the server; the list is in
+`tools/common.py`. What the server is, is decided by the tools and by
+nothing around them.
+
+What the server is, then:
+
+- It listens on `127.0.0.1` and on no other address, with four listeners:
+  the port of the application, and three that the runtime keeps for its
+  own parts on ports it chooses. None of the four serves a page of a
+  tenant to a request without the key, and none accepts a debugger.
+- It says that it is ready when the Worker has answered a request, and
+  the tool prints the sign-in link only then. For that, the server asks
+  the Worker for one page, as nobody. It is the first record of every
+  run.
+- A server that cannot start says why, and ends. The tool ends with a
+  failure then, and prints no link.
+- It ends with the tool that started it: when the tool is interrupted,
+  asked to end, loses its terminal, or is ended by force, before or
+  after the link is printed. No server stays behind with a valid key.
+  Its end does not wait for the runtime without a limit.
+
+**The end-to-end gate holds every statement of this section in a run.**
+It starts each of its servers from a shell that sets the settings named
+above, and fails if one of them arrives. It counts the listeners and
+compares their address; asks each of them the way a debugger client
+asks; looks for a descriptor that watches a file; looks for the files
+that must not be written; and stops `tools/dev.py serve` in each of the
+ways named, and on a port that is taken, and looks for a process that is
+left. What it cannot hold is said below, in
+[What the tools cannot do](#what-the-tools-cannot-do).
+
+Start the local server with the tools. A runtime started by hand has its
+own defaults, the debugger among them, and no development sign-in.
+
+### What the tools cannot do
+
+- **Two processes ended by force at once.** The server notices that the
+  tool is gone, and the tool stops everything the server started. When
+  the tool and the server's own main process are both ended by force,
+  or the server's main process is frozen, nobody is left to end the
+  runtime below them: it goes on serving, with the key of that run,
+  until it is ended by hand.
+- **A tool that is suspended is not gone.** Its server goes on serving.
+- **The runtime's tool keeps one file outside the working copy**: a
+  random identifier of the installation, in its configuration directory
+  under the developer's home directory. It is created at the first
+  start. The tools switch the usage reports off, so the identifier is
+  sent nowhere. This was read in the code of the pinned version; the
+  gate does not look into that directory.
+- **A file named `.env` in the working copy** is read by the runtime's
+  command line tool, which `tools/dev.py` runs to prepare the local
+  database. Neither it nor a file named `.dev.vars` reaches the server:
+  the server takes the variables of the Worker from the file of the run
+  and from nowhere else. For the environment the gate holds that in a
+  run; for these two files it was read in the code of the pinned
+  version.
 
 ### Sign-in by a key
 
@@ -214,6 +344,10 @@ prints a link that carries it. Opening the link answers with a redirect
 to the start page and a cookie that holds the key. From then on that
 browser is signed in as the chosen demonstration user, until the server
 stops.
+
+The link names the address the server listens on, `127.0.0.1`, and not
+`localhost`. That name also stands for another address of the machine,
+where the server does not listen and another program could.
 
 The key is the control, and the host name is not. Two facts, both
 observed in a run and recorded in the
@@ -229,23 +363,26 @@ make every check of an address worthless on its own:
 
 | A request from | Carries the cookie? | Result |
 |---|---|---|
-| A page on another site, by itself: a script, an image, a frame, a form | No. The cookie is `SameSite=Lax`. | 403, the same for every address |
+| A page on another site, by itself: a script, an image, a frame, a form that posts | No. The cookie is `SameSite=Lax`. | 403, the same for every address |
 | A site that makes its own name point to the loopback address | No. The browser holds no cookie for that name. | 403; a loopback host is required as well |
-| The developer, led to an address of the local server by a link or a redirect on another site | Yes | The page is shown to the developer. The other site cannot read it: a browser keeps the documents of different origins apart, and the response headers forbid framing and loading from another origin. |
+| The developer's browser, led to an address of the local server by a link, a redirect or a form on another site that opens the address as a page | Yes | The page is shown to the developer. The other site cannot read it: a browser keeps the documents of different origins apart, and the response headers forbid framing and loading from another origin. |
 
 ### What the key does not do
 
-**It does not separate the programs of one machine.** A browser keeps
-cookies by host and not by port, so it sends the cookie to every server
-on `localhost`. A page of such a server can make the browser send
-requests to Bevaring that carry the cookie. It cannot read the answers,
-and in this version there is nothing to forge, because no request changes
-anything. A program that runs with the developer's rights can read the
-local database file directly, with or without a key.
+**It does not keep the key from another server on the same machine.** A
+browser keeps cookies by host and not by port. It sends the cookie, and
+with it the key, to every server on `127.0.0.1` that it visits, whatever
+the port: to the development server of another project, for example.
+Whoever runs such a server can use the key for as long as Bevaring's
+local server runs. A page of such a server can also make the browser send
+requests to Bevaring that carry the cookie; in this version there is
+nothing to forge, because no request changes anything.
 
-A local server is a development tool on a machine its developer trusts.
-It is not a boundary between the programs of that machine, and it is not
-meant to be reached from another one.
+**It does not separate the programs or the users of one machine.** A
+program that runs with the developer's rights can read the local database
+file directly, with or without a key. So can another user of the machine
+who may read the working copy: the local database is an ordinary file in
+it.
 
 **Requests that change something arrive with milestone 0.2.0.** They need
 an anti-forgery token bound to the session before the first of them
@@ -253,26 +390,61 @@ exists; see [Input](#input).
 
 ### Where the key can be seen
 
-In the terminal that started the server, in the history of the browser
-that opened the link, and in the cookie. It is in no log: the Worker
-records the pattern of a route and never a query, and the end-to-end gate
-reads the real output of a server and fails if the key appears in it.
+- In the terminal that started the server: the link. The runtime's tool
+  may also print there the address of a request that it could not
+  deliver.
+- In the history of the browser that opened the link, and in its cookies.
+- In every request of that browser to a server on `127.0.0.1`.
+- In the private file that hands the key to the runtime, while the
+  server starts. The file belongs to one run, and the tool removes it
+  when the server is ready. A tool that is ended by force during the
+  start cannot remove it. The server ends with the tool all the same,
+  and the key in the file then opens nothing. A later start removes a
+  file that was left behind.
+- In the memory of the server's processes.
+
+It is in no argument of a process, in no environment of a process and in
+no log. The Worker records the pattern of a route and never a query, the
+runtime's own line about a request holds no query, the runtime's tool
+keeps no log file, and the end-to-end gate fails if any of that is not
+so.
 
 The cookie is named after the port, so that a browser stays signed in to
 several local servers at once.
 
-### The runtime's own inspection interface is switched off
+### What the runtime answers by itself
 
-The local runtime of the platform can serve an explorer for the local
-database, and a store of captured requests, on the same port as the
-Worker. It guards them itself, by the host and the origin of a request.
-Bevaring does not need them, and they are a second way to the local data
-that does not pass sign-in. Every tool of this repository that starts the
-runtime switches both off, and the end-to-end gate asserts that their
-addresses are answered by the Worker, as addresses that are no page.
+On a developer's machine the platform's development runtime stands in
+front of the Worker and answers some requests without asking it:
 
-Start the local server with the tools. A runtime started by hand has its
-own defaults, and no development sign-in.
+| A request | The runtime answers |
+|---|---|
+| `/cdn-cgi/local/scheduled`, `/cdn-cgi/handler/scheduled`, `/cdn-cgi/mf/scheduled`: start a scheduled event, which this Worker does not handle | 500 |
+| `/cdn-cgi/local/email`, `/cdn-cgi/handler/email`: start an e-mail event, which this Worker does not handle | 400 |
+| `/cdn-cgi/local/platform-proxy`: a proxy for the Worker's bindings, which the runtime guards with a secret of its own | 400 |
+| `/cdn-cgi/image/…`: a tool of the runtime that is not configured | 404 |
+| A header field of the runtime's own (`MF-…`) with a value it does not accept, or a `Host` whose port is no number | 400, 404 or 500, with an error text of the runtime |
+| `/cdn-cgi/live-reload`, asked the way the runtime's own page asks: the channel on which the runtime tells a page to load itself again | The channel opens, also for a page of another local server. Nothing is ever said on it: the server loads nothing again. Asked as a page, the address is the Worker's, like any other |
+| A static file | The file, to everybody; 405 to a method that does not read |
+
+These answers are the runtime's and not the Worker's. They are no pages,
+they do not carry the [headers of a page](#output), and the Worker
+writes no record of them. None of them holds anything of a tenant, with
+or without the key. The end-to-end gate asks each of them, with and
+without the key, and compares the status with this table; when an
+upgrade of the runtime changes one, the gate fails and the table is read
+again.
+
+One more answer is the runtime's, and no run of the gate shows it. When
+the Worker itself stops with an error, the runtime answers with an error
+page of its own, which shows the request and its header fields to
+whoever sent it. The lints that forbid a panic
+([ADR 0012](../adr/0012-quality-gates-as-code.md)) are there so that this
+does not happen. This was read in the code of the pinned runtime.
+
+A hosted environment has no development runtime in front of the Worker.
+What the platform itself answers there is looked at when the first hosted
+environment is built (milestone 0.4.0).
 
 ## Supply chain
 

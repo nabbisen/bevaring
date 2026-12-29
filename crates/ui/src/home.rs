@@ -45,28 +45,32 @@ impl HomePage<'_> {
                     let name = membership.tenant.display_name.clone();
                     let role = role_name(messages, membership.role);
                     // A link is offered only where the role can open the page.
-                    let organization = if membership
+                    let opens = membership
                         .role
                         .permissions()
-                        .contains(&Permission::AccountRead)
-                    {
+                        .contains(&Permission::AccountRead);
+                    let organization = if opens {
                         Either::Left(view! {
                             <a href=links::accounts(&membership.tenant.slug).to_string()>
                                 {name}
                             </a>
                         })
                     } else {
-                        Either::Right(view! {
-                            <span class="organization-name">{name}</span>
-                            " "
-                            <span class="meta">{messages.home_no_pages_for_role()}</span>
-                        })
+                        Either::Right(view! { <span class="organization-name">{name}</span> })
                     };
+                    // The role is named first, and then what is said about it.
+                    let no_pages = (!opens).then(|| {
+                        view! {
+                            " "
+                            <span class="meta detail">{messages.home_no_pages_for_role()}</span>
+                        }
+                    });
                     view! {
                         <li>
                             {organization}
                             " "
                             <span class="meta role">{role}</span>
+                            {no_pages}
                         </li>
                     }
                 })

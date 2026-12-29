@@ -8,9 +8,10 @@ use bevaring_core::time::Timestamp;
 use bevaring_core::uuid::Uuid;
 use bevaring_platform_cloudflare::d1::{D1, D1Store};
 use bytes::Bytes;
-use http::Response;
+use http::request::Parts;
+use http::{HeaderName, HeaderValue, Method, Request, Response, Uri};
 use http_body_util::Full;
-use worker::js_sys::Reflect;
+use worker::js_sys::{Array, Reflect};
 use worker::wasm_bindgen::JsValue;
 use worker::{Context, Date, Env, console_error, console_log, event, web_sys};
 
@@ -19,7 +20,7 @@ use crate::config::{
     ENVIRONMENT_VARIABLE, Setting,
 };
 use crate::handler::{self, Handled};
-use crate::request::PageRequest;
+use crate::request::{PageRequest, UnreadableRequest};
 
 /// A configuration variable, as the runtime holds it.
 ///
@@ -34,12 +35,46 @@ fn setting(env: &Env, name: &str) -> Setting {
     }
 }
 
+/// Reads the head of a request as the runtime holds it: the method, the
+/// address and the header fields. `None` when one of them is not what HTTP
+/// allows.
+///
+/// The Worker's library has a conversion of its own. That one also reads
+/// the name of the protocol the request used, and stops the Worker at a
+/// name it does not know. The runtime reports the name, and under the
+/// local runtime a client chooses it. No page depends on the protocol, so
+/// nothing here reads it, and nothing a request holds can stop the Worker.
+fn head_of(request: &web_sys::Request, method: &str) -> Option<Parts> {
+    let (mut parts, ()) = Request::new(()).into_parts();
+    parts.method = Method::from_bytes(method.as_bytes()).ok()?;
+    parts.uri = request.url().parse::<Uri>().ok()?;
+    for entry in request.headers().entries() {
+        // Each entry is a pair of texts: a name and a value.
+        let pair = Array::from(&entry.ok()?);
+        let name = pair.get(0).as_string()?;
+        let value = pair.get(1).as_string()?;
+        // More header fields than the map holds are no reason to stop
+        // either: such a request cannot be read.
+        parts
+            .headers
+            .try_append(
+                HeaderName::from_bytes(name.as_bytes()).ok()?,
+                HeaderValue::from_bytes(value.as_bytes()).ok()?,
+            )
+            .ok()?;
+    }
+    Some(parts)
+}
+
 /// Answers a request.
 ///
 /// The request arrives as the runtime holds it and is read here, within
 /// the pipeline's reach: a request that cannot be read is answered like
 /// every other, with the headers every response carries and with a log
 /// entry.
+///
+/// The configuration is looked at before the request: a Worker whose
+/// configuration cannot be used serves nothing, whatever is asked of it.
 #[event(fetch)]
 async fn fetch(
     request: web_sys::Request,
@@ -50,38 +85,37 @@ async fn fetch(
     let now = Timestamp::from_unix_millis(i64::try_from(started).unwrap_or(i64::MAX));
     let reference = Uuid::now_v7().to_string();
 
-    let config = Config::from_settings(
+    let usable = Config::from_settings(
         &setting(&env, ENVIRONMENT_VARIABLE),
         &setting(&env, DEVELOPMENT_USER_VARIABLE),
         &setting(&env, DEVELOPMENT_KEY_VARIABLE),
-    );
+    )
+    .and_then(|config| match env.d1(DATABASE_BINDING) {
+        Ok(database) => Ok((config, D1Store::new(D1::new(database)))),
+        Err(_) => Err(ConfigError::DatabaseMissing),
+    });
+
     let method = request.method();
+    let head = head_of(&request, &method);
+    let asked = match &head {
+        Some(parts) => Ok(PageRequest::from_parts(parts)),
+        None => Err(UnreadableRequest { method: &method }),
+    };
 
     let Handled {
         response,
         mut record,
-    } = match worker::request_from_wasm(request) {
-        Err(_) => {
-            let environment = config.as_ref().ok().map(Config::environment);
-            handler::malformed(&method, &reference, environment)
+    } = match (&usable, &asked) {
+        (Err(error), asked) => handler::misconfigured(
+            asked.as_ref().map_err(|unreadable| *unreadable),
+            &reference,
+            error,
+        ),
+        (Ok((config, _store)), Err(unreadable)) => {
+            handler::malformed(*unreadable, &reference, config.environment())
         }
-        Ok(request) => {
-            let (parts, _body) = request.into_parts();
-            let page_request = PageRequest::from_parts(&parts);
-            match &config {
-                Err(error) => handler::misconfigured(&page_request, &reference, error),
-                Ok(config) => match env.d1(DATABASE_BINDING) {
-                    Err(_) => handler::misconfigured(
-                        &page_request,
-                        &reference,
-                        &ConfigError::DatabaseMissing,
-                    ),
-                    Ok(database) => {
-                        let store = D1Store::new(D1::new(database));
-                        handler::handle(config, &store, &page_request, now, &reference).await
-                    }
-                },
-            }
+        (Ok((config, store)), Ok(request)) => {
+            handler::handle(config, store, request, now, &reference).await
         }
     };
 

@@ -13,7 +13,7 @@ live, and what is not proven yet.
 | **Statement contract** | The real SQL statements and the real migrations, on SQLite: the schema rules, every statement against two tenants, the meaning of each query, and agreement with the in-memory store | `crates/platform-cloudflare` | `test` gate |
 | **Page** | Every page, in both languages and every state, is a correct, accessible, script-free document with the right content | `crates/ui` | `test` gate |
 | **Pipeline** | The request pipeline: the order of its steps, every refusal, the headers, the language choice, the log record | `crates/gateway` | `test` gate |
-| **End to end** | The built Worker in the local Workers runtime, with the real database binding and static files: as six different users, with requests no browser sends, and on data that was received days ago | `tools/e2e.py` | `e2e` gate |
+| **End to end** | The built Worker in the local Workers runtime, with the real database binding and static files: as six different users, with requests no browser sends, on data that was received days ago, without sign-in, with a configuration that cannot be used, and with a database that cannot answer. And the local server as the tools start it, from a shell that sets what it must not take: what it listens on, that it offers no debugger, what it writes, what the runtime in front of the Worker answers by itself, and that it ends with its tool in every way the tool is stopped | `tools/e2e.py` | `e2e` gate |
 | **Policy** | Rules of the project that no compiler checks | `tools/checks` | `policy` gate |
 
 The levels are chosen so that each statement is proven at the lowest
@@ -76,7 +76,9 @@ A check that always passes proves nothing.
   check that guards the control is removed from the code, and the tests
   must fail. The checks of development sign-in, of the window of the
   signal and of the capability gate were each seen to fail this way
-  ([validation record](./validation.md), Run 3).
+  ([validation record](./validation.md), Run 3), and so were the
+  isolation of tenants (Run 4) and what the tools promise about the
+  local server (Run 6).
 
 ## What is not proven yet
 
@@ -86,6 +88,7 @@ A check that always passes proves nothing.
 | Queue delivery, retries and dead letters | Ingestion is not built | 0.2.0, then staging |
 | Upgrade of an existing database by a new migration | There is one migration | The second migration (0.2.0) |
 | Use with a screen reader and with keyboard only, by a person | Needs a person and a plan | Pilot preparation (0.5.0) |
+| The layout of a page: that it fits a narrow window and breaks no word | No gate lays a page out. It was measured by hand in one browser engine ([validation record](./validation.md), Run 5) | A gate, proposed for 0.2.0; until then a look before every release |
 | Behaviour at a realistic volume of evidence | Needs agreed volumes ([DEC-09](../requirements/open-decisions.md)) | Before the pilot |
 | That the tests would notice a changed line of product code (mutation testing) | Considered; costly to run | A decision of a later milestone |
 

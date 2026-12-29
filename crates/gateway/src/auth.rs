@@ -27,17 +27,21 @@
 //! of this server: then the developer sees the page, and the other site
 //! does not.
 //!
-//! The cookie does not tell the programs of one host apart. A browser
-//! sends it to every server on `localhost`, whatever the port, and a page
-//! of such a server can make the browser send requests here that carry
-//! it. It cannot read the answers. This version answers `GET` and `HEAD`
-//! only and changes nothing, so there is nothing to forge; requests that
-//! change something need a token against forgery before they exist.
+//! The cookie does not tell the servers of one host apart. A browser
+//! sends it, and with it the key, to every server on the same loopback
+//! address, whatever the port. Whoever runs such a server can use the key
+//! for as long as this server runs, and a page of such a server can make
+//! the browser send requests here that carry the cookie. This version
+//! answers `GET` and `HEAD` only and changes nothing, so there is nothing
+//! to forge; requests that change something need a token against forgery
+//! before they exist.
 //!
 //! Condition 3 guards against a different mistake: publishing a local
-//! server under another name, for example through a tunnel. A deployed
-//! Worker is never `local`, so a mistake in one condition is caught by
-//! another.
+//! server under another name, for example through a tunnel. Condition 1
+//! rests on a rule of the project and on nothing the Worker can check: a
+//! hosted environment is given a name of its own, and only the
+//! configuration of a developer's machine says `local`. The conditions
+//! do not depend on each other, so a mistake in one is caught by another.
 //!
 //! The cookie is named after the port of the server, so that a browser
 //! stays signed in to several local servers at once.
@@ -49,6 +53,7 @@ use bevaring_core::access::Principal;
 
 use crate::config::{Config, DevelopmentKey, DevelopmentSignIn};
 use crate::request::PageRequest;
+use crate::secret::Secret;
 
 #[cfg(test)]
 mod tests;
@@ -121,12 +126,12 @@ fn development_sign_in<'a>(
 /// server: the next run has another key. It is not marked `Secure`,
 /// because the local environment is served over plain HTTP on a loopback
 /// address, and it exists in no other environment.
-fn session_cookie(key: &DevelopmentKey, port: Option<u16>) -> String {
-    format!(
+fn session_cookie(key: &DevelopmentKey, port: Option<u16>) -> Secret<String> {
+    Secret::new(format!(
         "{}={}; Path=/; SameSite=Lax; HttpOnly",
         development_key_cookie(port),
         key.expose()
-    )
+    ))
 }
 
 /// Answers a request for the address of development sign-in.
@@ -136,12 +141,12 @@ fn session_cookie(key: &DevelopmentKey, port: Option<u16>) -> String {
 /// is not looked up here: the key is the proof, and each later request
 /// resolves the user anew.
 #[must_use]
-pub fn exchange(config: &Config, request: &PageRequest<'_>) -> Option<String> {
+pub fn exchange(config: &Config, request: &PageRequest<'_>) -> Option<Secret<String>> {
     let development = development_sign_in(config, request)?;
-    let presented = request.sign_in_key.as_deref()?;
+    let presented = request.sign_in_key.as_ref()?;
     development
         .key()
-        .matches(presented)
+        .matches(presented.expose())
         .then(|| session_cookie(development.key(), request.port))
 }
 
@@ -172,7 +177,7 @@ pub async fn authenticate<D: Directory>(
     };
     let presents_the_key = request
         .session_key
-        .is_some_and(|presented| development.key().matches(presented));
+        .is_some_and(|presented| development.key().matches(presented.expose()));
     if !presents_the_key {
         return Ok(Authentication::Anonymous);
     }

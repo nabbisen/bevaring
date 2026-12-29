@@ -17,6 +17,19 @@ touches a developer's local data or a server that is already running. It
 starts one server per demonstration user, each with a sign-in key of its
 own, signs in the way a browser does, and stops each server it started.
 
+Three more servers show what cannot be shown with a working one: a Worker
+without development sign-in, a Worker whose configuration cannot be used,
+and a database that cannot answer. The tool that developers start,
+`tools/dev.py serve`, is run as well: what it prints, what it leaves
+behind, and that the server ends with it in each of the ways it is
+stopped here.
+
+It also checks what the tools promise about the local runtime around the
+Worker: what it listens on, that it offers no debugger, what it answers by
+itself, what it writes, and that a setting in a developer's own shell does
+not change any of that. Every server is started from such a shell. That
+part reads `/proc` and needs Linux, like the project's other tools.
+
 One of its databases holds data that was seeded five days ago: a result
 must say the same then, with a warning, because no new data arrived.
 """
@@ -28,8 +41,12 @@ import http.client
 import json
 import os
 import re
+import select
 import shutil
+import signal
 import socket
+import stat
+import struct
 import subprocess
 import sys
 import time
@@ -48,8 +65,47 @@ WORK = ROOT / "target" / "e2e"
 # Data that was seeded just now, and data that was seeded days ago.
 STATE = WORK / "state"
 STATE_AGED = WORK / "state-aged"
+# A database without a schema: every statement fails.
+STATE_EMPTY = WORK / "state-empty"
 AGED_DAYS = 5
+# Where the runtime's tool would write a log file of its own, if the
+# project's tools did not switch that off.
+TOOL_LOGS = WORK / "wrangler-logs"
 READY_TIMEOUT_S = 90.0
+# The runtime keeps a description of the client in this file when it has
+# asked the platform for one over the network. The tools switch that off.
+CLIENT_DESCRIPTION = ROOT / "node_modules" / ".mf" / "cf.json"
+# What the pinned runtime listens on: the port of the application and
+# three ports of its own parts. Another number is a reason to look at what
+# opened or closed, and to state it in the security design.
+LISTENERS = 4
+# The name of a variable that marks every process a run of this check
+# started, so that the ones that are left can be found.
+RUN_MARK = "BEVARING_E2E_RUN"
+# A key that only the environment of this check holds. See `FOREIGN_SHELL`.
+SHELL_KEY = "a-key-from-the-shell-of-the-developer-0123456789"
+# Where the runtime would write its whole configuration, the key included,
+# if it were told to by the variable in `FOREIGN_SHELL`.
+RUNTIME_CONFIGURATION = WORK / "runtime-configuration.json"
+# The shell of a developer who has set what the runtime's tools read from
+# their environment. Every server of this check is started from it, and
+# none of it may arrive: a debugger in the process that holds the key, a
+# file with the runtime's configuration, a log of everything, the
+# explorer of local data, a request to the platform, and variables of the
+# Worker that are not in the file of the run.
+FOREIGN_SHELL = {
+    "NODE_OPTIONS": "--inspect=127.0.0.1:0",
+    "NODE_DEBUG": "http,net",
+    "DEBUG": "*",
+    "MINIFLARE_WORKERD_CONFIG_DEBUG": str(RUNTIME_CONFIGURATION),
+    "WRANGLER_LOG": "debug",
+    "X_LOCAL_EXPLORER": "true",
+    "X_LOCAL_OBSERVABILITY": "true",
+    "CLOUDFLARE_CF_FETCH_ENABLED": "true",
+    "CLOUDFLARE_INCLUDE_PROCESS_ENV": "true",
+    dev.DEVELOPMENT_USER_VARIABLE: demo.PERSONAS["manager"],
+    dev.DEVELOPMENT_KEY_VARIABLE: SHELL_KEY,
+}
 HOUR_MS = 3_600_000
 DAY_MS = 24 * HOUR_MS
 MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
@@ -139,17 +195,78 @@ def read_response(answer: http.client.HTTPResponse) -> Response:
     return Response(answer.status, collected, body)
 
 
+def user_and_key(user: str, key: str) -> dict[str, str]:
+    """The variables of development sign-in, as `tools/dev.py serve` hands them over."""
+    return {dev.DEVELOPMENT_USER_VARIABLE: user, dev.DEVELOPMENT_KEY_VARIABLE: key}
+
+
 def free_port() -> int:
     """A TCP port on the loopback address that is free right now."""
     with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
+        probe.bind((dev.LOOPBACK, 0))
         return probe.getsockname()[1]
+
+
+@contextlib.contextmanager
+def foreign_shell(mark: str):
+    """Makes the environment of this process the shell of `FOREIGN_SHELL`, for the block.
+
+    What is started inside inherits it, as a tool inherits the shell it is
+    started from. `mark` goes along, to find the processes afterwards.
+    """
+    added = {**FOREIGN_SHELL, RUN_MARK: mark}
+    before = {name: os.environ.get(name) for name in added}
+    os.environ.update(added)
+    try:
+        yield
+    finally:
+        for name, value in before.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
+
+
+def environment_of(process: int) -> dict[str, str] | None:
+    """The environment a process was started with. None: it is gone, or not ours to read."""
+    try:
+        raw = Path(f"/proc/{process}/environ").read_bytes()
+    except OSError:
+        return None
+    pairs = (entry.decode("utf-8", "replace").partition("=") for entry in raw.split(b"\0") if entry)
+    return {name: value for name, _, value in pairs}
+
+
+def marked(mark: str) -> list[int]:
+    """Every process of this machine that a run with this mark started."""
+    found = []
+    for entry in Path("/proc").iterdir():
+        if entry.name.isdigit() and int(entry.name) != os.getpid():
+            environment = environment_of(int(entry.name))
+            if environment is not None and environment.get(RUN_MARK) == mark:
+                found.append(int(entry.name))
+    return sorted(found)
+
+
+def gone(mark: str, timeout: float = 20.0) -> list[int]:
+    """The processes of a run that are still there after `timeout` seconds: none, if all is well."""
+    deadline = time.monotonic() + timeout
+    while (left := marked(mark)) and time.monotonic() < deadline:
+        time.sleep(0.2)
+    return left
 
 
 class Server:
     """The built Worker, served for one demonstration user on one database."""
 
-    def __init__(self, label: str, persona: str, state: Path, seeded_ms: int) -> None:
+    def __init__(
+        self,
+        label: str,
+        persona: str,
+        state: Path,
+        seeded_ms: int,
+        variables: Callable[[str, str], dict[str, str]] = user_and_key,
+    ) -> None:
         self.label = label
         self.persona = persona
         self.state = state
@@ -157,40 +274,52 @@ class Server:
         self.seeded_ms = seeded_ms
         self.port = free_port()
         self.key = dev.new_key()
+        # What the Worker is given: by default the user and the key.
+        self.variables = variables(dev.persona(persona), self.key)
+        # What a scenario saw and a check after the server's end compares.
+        self.seen: dict[str, str | None] = {}
         # The cookie a browser holds after sign-in. None: not signed in.
         self.cookie: str | None = None
+        # How many answers were pages of the Worker: each leaves a record.
+        self.pages = 0
         self.log_path = WORK / f"server-{label}.log"
-        self.process: subprocess.Popen | None = None
-        self.resources = contextlib.ExitStack()
+        self.mark = f"{label}-{self.port}"
+        self.server: common.Server | None = None
 
     def __enter__(self) -> "Server":
-        variables = self.resources.enter_context(
-            dev.sign_in_variables(dev.persona(self.persona), self.key, self.port, WORK)
-        )
-        command = dev.serve_command(self.port, variables, self.state)
-        with open(self.log_path, "w", encoding="utf-8") as log:
-            self.process = common.start_session(command, env={"CI": "true"}, output=log)
-        deadline = time.monotonic() + READY_TIMEOUT_S
-        while time.monotonic() < deadline:
-            if self.process.poll() is not None:
-                self.stop()
-                raise RuntimeError(f"the server for {self.label} ended at once; see {self.log_path}")
-            try:
-                self.request("GET", "/")
-                return self
-            except (OSError, http.client.HTTPException):
-                time.sleep(0.5)
-        self.stop()
-        raise RuntimeError(f"the server for {self.label} was not ready in time; see {self.log_path}")
+        try:
+            # The file with the variables exists while the server starts,
+            # and no longer, as with `tools/dev.py serve`.
+            with dev.private_variables(self.variables, self.port, WORK) as variables:
+                # The same command that `tools/dev.py serve` runs.
+                command = common.serve_command(self.port, variables, self.state)
+                with open(self.log_path, "w", encoding="utf-8") as log, foreign_shell(self.mark):
+                    # If the runtime's tool wrote a log file of its own, it
+                    # would be here, where this check can see it.
+                    self.server = common.Server(command, env={"WRANGLER_LOG_PATH": str(TOOL_LOGS)}, output=log)
+                start = self.server.wait_until_ready(READY_TIMEOUT_S)
+            if start is not common.Start.READY:
+                how = "ended before it was ready" if start is common.Start.ENDED else "was not ready in time"
+                raise RuntimeError(f"the server for {self.label} {how}; see {self.log_path}")
+            return self
+        except BaseException:
+            # Also when the wait is interrupted: nothing stays behind.
+            self.stop()
+            raise
 
     def __exit__(self, *_exc) -> None:
         self.stop()
 
     def stop(self) -> None:
         """Stops the server this object started, and nothing else."""
-        if self.process is not None:
-            common.stop_session(self.process)
-        self.resources.close()
+        if self.server is not None:
+            self.server.stop()
+
+    def counted(self, response: Response) -> Response:
+        """Counts an answer that is a page of the Worker, and hands it on."""
+        if "content-security-policy" in response.headers:
+            self.pages += 1
+        return response
 
     def request(
         self,
@@ -205,15 +334,15 @@ class Server:
         `signed_in=False` leaves out the cookie of sign-in, as a browser
         that never opened the sign-in link would.
         """
-        # The Host a browser sends for http://localhost:PORT/.
-        sent = {"Host": f"localhost:{self.port}", **(headers or {})}
+        # The Host a browser sends for the address of the sign-in link.
+        sent = {"Host": self.host, **(headers or {})}
         if signed_in and self.cookie is not None:
             others = sent.get("Cookie")
             sent["Cookie"] = f"{self.cookie}; {others}" if others else self.cookie
-        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=30)
+        connection = http.client.HTTPConnection(dev.LOOPBACK, self.port, timeout=30)
         try:
             connection.request(method, path, headers=sent)
-            return read_response(connection.getresponse())
+            return self.counted(read_response(connection.getresponse()))
         finally:
             connection.close()
 
@@ -222,18 +351,29 @@ class Server:
 
     def raw(self, request: bytes) -> Response:
         """Sends the bytes of a request as they are: what no client library would send."""
-        with socket.create_connection(("127.0.0.1", self.port), timeout=30) as connection:
+        with socket.create_connection((dev.LOOPBACK, self.port), timeout=30) as connection:
             connection.sendall(request)
             answer = http.client.HTTPResponse(connection)
             answer.begin()
-            return read_response(answer)
+            return self.counted(read_response(answer))
+
+    @property
+    def host(self) -> str:
+        """The host and the port of this server, as its sign-in link names them."""
+        return f"{dev.LOOPBACK}:{self.port}"
+
+    @property
+    def sign_in_path(self) -> str:
+        """The sign-in link without its origin."""
+        return dev.sign_in_link(self.port, self.key).removeprefix(f"http://{self.host}")
 
     def sign_in(self, report: Report) -> None:
         """Opens the sign-in link and keeps the cookie, as a browser does."""
+        # The link names the address the server listens on, and not a name
+        # that also stands for an address where it does not listen.
         link = dev.sign_in_link(self.port, self.key)
-        prefix = f"http://localhost:{self.port}"
-        report.check(link.startswith(prefix + "/"), "sign-in: the link is on this server")
-        answer = self.get(link.removeprefix(prefix))
+        report.check(link.startswith(f"http://{self.host}/"), "sign-in: the link names the address the server listens on")
+        answer = self.get(self.sign_in_path)
         report.equal(answer.status, 303, "sign-in: status")
         report.equal(answer.headers.get("location"), "/", "sign-in: leads to the start page")
         cookie = answer.headers.get("set-cookie", "")
@@ -257,8 +397,112 @@ class Server:
         for line in self.log_path.read_text(encoding="utf-8").splitlines():
             start = line.find('{"event":"request"')
             if start >= 0:
-                records.append(json.loads(line[start:]))
+                # The runtime's tool may write more on the line, before the
+                # record and after it: a level, colours.
+                record, _end = json.JSONDecoder().raw_decode(line[start:])
+                records.append(record)
         return records
+
+
+def process_family(root: int) -> set[int]:
+    """A process, every process of its session and everything they started."""
+    table: dict[int, tuple[int, int]] = {}
+    for entry in Path("/proc").iterdir():
+        if not entry.name.isdigit():
+            continue
+        try:
+            stat = (entry / "stat").read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            # The process ended while the table was read.
+            continue
+        # The name of the program stands in brackets and may hold anything.
+        fields = stat.rsplit(")", 1)[1].split()
+        table[int(entry.name)] = (int(fields[1]), int(fields[3]))
+    session = table[root][1]
+    family = {process for process, (_parent, its_session) in table.items() if its_session == session}
+    family.add(root)
+    grew = True
+    while grew:
+        grew = False
+        for process, (parent, _session) in table.items():
+            if parent in family and process not in family:
+                family.add(process)
+                grew = True
+    return family
+
+
+def listening_sockets() -> dict[int, tuple[str, int]]:
+    """Every listening TCP socket of this machine: its address and port, by socket number."""
+    found: dict[int, tuple[str, int]] = {}
+    for name, family, digits in (("tcp", socket.AF_INET, 8), ("tcp6", socket.AF_INET6, 32)):
+        for line in Path(f"/proc/net/{name}").read_text(encoding="ascii").splitlines()[1:]:
+            fields = line.split()
+            # 0A: the socket listens.
+            if fields[3] != "0A":
+                continue
+            address, port = fields[1].rsplit(":", 1)
+            # The kernel writes an address as 32-bit words in the byte order of the machine.
+            packed = b"".join(struct.pack("=I", int(address[at : at + 8], 16)) for at in range(0, digits, 8))
+            found[int(fields[9])] = (socket.inet_ntop(family, packed), int(port, 16))
+    return found
+
+
+def datagram_sockets() -> dict[int, tuple[str, int]]:
+    """Every UDP socket of this machine: its address and port, by socket number."""
+    found: dict[int, tuple[str, int]] = {}
+    for name in ("udp", "udp6"):
+        for line in Path(f"/proc/net/{name}").read_text(encoding="ascii").splitlines()[1:]:
+            fields = line.split()
+            address, port = fields[1].rsplit(":", 1)
+            found[int(fields[9])] = (address, int(port, 16))
+    return found
+
+
+def listeners_of(root: int, sockets: dict[int, tuple[str, int]] | None = None) -> list[tuple[str, int]]:
+    """What a process, and everything it started, listens on.
+
+    `sockets`: the sockets to look for among its descriptors. By default
+    the listening TCP sockets of the machine.
+    """
+    sockets = listening_sockets() if sockets is None else sockets
+    found = set()
+    for process in process_family(root):
+        try:
+            descriptors = os.listdir(f"/proc/{process}/fd")
+        except OSError:
+            continue
+        for descriptor in descriptors:
+            try:
+                target = os.readlink(f"/proc/{process}/fd/{descriptor}")
+            except OSError:
+                continue
+            match = re.fullmatch(r"socket:\[(\d+)\]", target)
+            if match and int(match.group(1)) in sockets:
+                found.add(sockets[int(match.group(1))])
+    return sorted(found)
+
+
+def first_line(address: str, port: int, request: str) -> str | None:
+    """The status line a listener answers to the bytes of a request.
+
+    None: the listener answered nothing, or could not be reached. A check
+    that only looks for the absence of a word in the answer would pass on
+    that, so the callers require an answer.
+    """
+    received = b""
+    try:
+        with socket.create_connection((address, port), timeout=5) as connection:
+            connection.sendall(request.encode("ascii"))
+            while b"\r\n" not in received and len(received) < 4096:
+                chunk = connection.recv(4096)
+                if not chunk:
+                    break
+                received += chunk
+    except OSError:
+        return None
+    if b"\r\n" not in received:
+        return None
+    return received.split(b"\r\n", 1)[0].decode("latin-1")
 
 
 def accounts_path(tenant: str) -> str:
@@ -332,7 +576,7 @@ def check_sign_in(server: Server, report: Report) -> None:
         report.lacks(spoofed.text, "Sorano", "a chosen address without the key")
 
     # Opening the link signs the browser in.
-    link = dev.sign_in_link(server.port, server.key).removeprefix(f"http://localhost:{server.port}")
+    link = server.sign_in_path
     opened = server.get(link, signed_in=False)
     check_page_headers(report, opened, "sign-in")
     report.contains(opened.text, "Signed in", "sign-in: the page says so")
@@ -345,18 +589,209 @@ def check_sign_in(server: Server, report: Report) -> None:
     among_others = {"Cookie": f"bevaring_dev_key=other; bevaring_dev_key_{server.port + 1}=other"}
     report.equal(server.get("/", among_others, signed_in=True).status, 200, "signed in: next to the cookies of other servers")
 
+    # The runtime hands the Worker one `Cookie` field. A browser sends one;
+    # a client that sends its cookies in two fields is not signed in,
+    # because the runtime joins them into what is no list of cookies.
+    ours = b"Cookie: %s=%s" % (name.encode(), server.key.encode())
+    wrong = b"%s=wrong" % name.encode()
+    for what, fields, status in (
+        ("one field, among others", [b"Cookie: a=1; " + ours.removeprefix(b"Cookie: ") + b"; b=2"], 200),
+        ("two fields, ours second", [b"Cookie: a=1", ours], 403),
+        ("two fields, ours first", [ours, b"Cookie: a=1"], 403),
+        # Of two cookies of one name, the first counts.
+        ("the right key, then a wrong one", [ours + b"; " + wrong], 200),
+        ("a wrong key, then the right one", [b"Cookie: " + wrong + b"; " + ours.removeprefix(b"Cookie: ")], 403),
+    ):
+        request = b"GET / HTTP/1.1\r\nHost: %s\r\n%s\r\nConnection: close\r\n\r\n" % (server.host.encode(), b"\r\n".join(fields))
+        report.equal(server.raw(request).status, status, f"cookies: {what}")
+
     # A request that is not HTTP as the Worker's libraries accept it is
     # answered like every other: by the pipeline, with its headers.
     for name, value in (("X-Probe", b"a\x01b"), ("Cookie", b"a=\x7f"), ("Accept-Language", b"\x02")):
-        request = b"GET / HTTP/1.1\r\nHost: localhost:%d\r\n%s: %s\r\nConnection: close\r\n\r\n" % (server.port, name.encode(), value)
+        request = b"GET / HTTP/1.1\r\nHost: %s\r\n%s: %s\r\nConnection: close\r\n\r\n" % (server.host.encode(), name.encode(), value)
         malformed = server.raw(request)
         report.equal(malformed.status, 400, f"a header that cannot be read: {name}")
         check_page_headers(report, malformed, f"a header that cannot be read: {name}")
         report.contains(malformed.text, "Bad request", f"a header that cannot be read: {name}")
 
 
+# Addresses that the local runtime keeps for itself, and header fields of
+# its own with a value it does not accept: it answers these without asking
+# the Worker.
+# Each stands with the status the pinned runtime answers. The security
+# design and the validation record list the same answers; when one changes
+# with an upgrade, this check fails and the lists are read again.
+RUNTIME_ADDRESSES = (
+    ("/cdn-cgi/local/scheduled", 500),
+    ("/cdn-cgi/handler/scheduled", 500),
+    ("/cdn-cgi/mf/scheduled", 500),
+    ("/cdn-cgi/local/email", 400),
+    ("/cdn-cgi/handler/email", 400),
+    ("/cdn-cgi/local/platform-proxy", 400),
+    ("/cdn-cgi/image/x", 404),
+)
+RUNTIME_HEADERS = (
+    ("MF-Route-Override", "x", 404),
+    ("MF-Proxy-Shared-Secret", "abc", 400),
+    ("MF-CF-Blob", "x", 500),
+    ("MF-Original-URL", "x", 500),
+    # A port that is no number, in the name of the host.
+    ("Host", "127.0.0.1:abc", 500),
+)
+# The address where the runtime's tool tells a page to load itself again,
+# and how the tool's own page asks for it.
+LIVE_RELOAD = "/cdn-cgi/live-reload"
+LIVE_RELOAD_PROTOCOL = "WRANGLER_PROXYWORKER_LIVE_RELOAD_PROTOCOL"
+
+# The headers of a static file (public/_headers).
+STATIC_HEADERS = {
+    "x-content-type-options": "nosniff",
+    "cross-origin-resource-policy": "same-origin",
+    "cache-control": "public, max-age=300",
+}
+
+# How a debugger client asks for a connection. `more` holds further header lines.
+DEBUGGER_UPGRADE = (
+    "GET {path} HTTP/1.1\r\nHost: {host}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+    "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n{more}\r\n"
+)
+
+
+def check_listeners(root: int, port: int, report: Report, what: str) -> list[tuple[str, int]]:
+    """What a server and everything it started listens on: the loopback address, and no more than is known."""
+    listeners = listeners_of(root)
+    # Without the port of the application among them, the list is not the
+    # list of this server, and the checks on it would prove nothing.
+    report.check((dev.LOOPBACK, port) in listeners, f"{what}: the port of the application is among its listeners {listeners}")
+    report.equal(len(listeners), LISTENERS, f"{what}: the number of its listeners {listeners}")
+    for address, listener in listeners:
+        report.equal(address, dev.LOOPBACK, f"{what}: the address of the listener on port {listener}")
+    report.equal(listeners_of(root, datagram_sockets()), [], f"{what}: it holds no UDP socket")
+    return listeners
+
+
+def watches_of(processes: set[int]) -> int | None:
+    """How many descriptors these processes hold for watching files. None: none of them could be read."""
+    found, read = 0, 0
+    for process in processes:
+        try:
+            descriptors = os.listdir(f"/proc/{process}/fd")
+        except OSError:
+            continue
+        read += 1
+        for descriptor in descriptors:
+            with contextlib.suppress(OSError):
+                found += "inotify" in os.readlink(f"/proc/{process}/fd/{descriptor}")
+    return found if read else None
+
+
+def check_environments(processes: set[int], report: Report, what: str, secrets_held: list[str]) -> None:
+    """No process of a server was given a setting of the developer's shell, or a secret."""
+    family = sorted(processes)
+    read = 0
+    for process in family:
+        environment = environment_of(process)
+        if environment is None:
+            continue
+        read += 1
+        for name, value in FOREIGN_SHELL.items():
+            if common.is_foreign_setting(name):
+                # The project's own value may stand under the same name.
+                report.check(environment.get(name) != value, f"{what}: the shell's {name} did not reach process {process}")
+        foreign = sorted(name for name in environment if common.is_foreign_setting(name) and name not in common.QUIET_ENV and name != "WRANGLER_LOG_PATH")
+        report.equal(foreign, [], f"{what}: settings of the runtime's tools in the environment of process {process}")
+        for secret in secrets_held:
+            report.check(all(secret not in value for value in environment.values()), f"{what}: a secret is in no environment (process {process})")
+    report.check(read >= 3, f"{what}: the environments of the server's processes were read ({read} of {len(family)})")
+
+
+def check_runtime(server: Server, report: Report) -> None:
+    """What the tools promise about the local runtime around the Worker."""
+    assert server.server is not None
+    root = server.server.process.pid
+    listeners = check_listeners(root, server.port, report, "runtime")
+    check_environments(process_family(root), report, "runtime", [server.key])
+    # The server serves what was built when it started.
+    report.equal(watches_of(process_family(root)), 0, "runtime: the server watches no file")
+    # The shell asked for a file with the runtime's whole configuration.
+    report.check(not RUNTIME_CONFIGURATION.exists(), "runtime: its configuration is written to no file")
+    for address, port in listeners:
+        where = f"runtime: {address} port {port}"
+        host = f"[{address}]:{port}" if ":" in address else f"{address}:{port}"
+        # A debugger of the runtime accepts a client that asks like this,
+        # at these addresses, and lists what can be debugged at others.
+        for path in ("/", "/ws", "/core:user:bevaring"):
+            for more in ("", "Origin: http://localhost:3000\r\nUser-Agent: Mozilla/5.0\r\n"):
+                answer = first_line(address, port, DEBUGGER_UPGRADE.format(path=path, host=host, more=more))
+                report.check(answer is not None and " 101" not in answer, f"{where}: no debugger accepts a client at {path}, got {answer!r}")
+        for path in ("/json", "/json/version", "/json/list"):
+            answer = first_line(address, port, f"GET {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n")
+            report.check(answer is not None and " 200" not in answer, f"{where}: {path} lists nothing to debug, got {answer!r}")
+        # Whatever a listener leads to, it serves no page without the key.
+        for path in ("/", accounts_path("sorano")):
+            answer = first_line(address, port, f"GET {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n")
+            report.check(answer is not None and answer.startswith("HTTP/1.1 403"), f"{where}: {path} is refused without the key, got {answer!r}")
+    # The runtime can lead a request on the port of the application to a
+    # service of its own that the client names. None is a debugger.
+    for service in ("InspectorProxyWorker", "core:inspector-proxy"):
+        answer = first_line(
+            dev.LOOPBACK,
+            server.port,
+            DEBUGGER_UPGRADE.format(path="/", host=server.host, more=f"MF-Route-Override: {service}\r\n"),
+        )
+        report.check(answer is not None and " 101" not in answer, f"runtime: the port of the application leads to no debugger ({service}), got {answer!r}")
+    # One address of the runtime's tool does accept such a client, when it
+    # names the tool's own protocol: the one that tells a page to load
+    # itself again. Nothing is ever said on it, because the server loads
+    # nothing again. Without the protocol the Worker answers.
+    reload = DEBUGGER_UPGRADE.format(path=LIVE_RELOAD, host=server.host, more=f"Sec-WebSocket-Protocol: {LIVE_RELOAD_PROTOCOL}\r\n")
+    report.equal(first_line(dev.LOOPBACK, server.port, reload), "HTTP/1.1 101 Switching Protocols", "runtime: the address for loading again, asked the tool's way")
+    with socket.create_connection((dev.LOOPBACK, server.port), timeout=5) as connection:
+        connection.sendall(reload.encode("ascii"))
+        connection.settimeout(1.5)
+        said = b""
+        with contextlib.suppress(TimeoutError):
+            while chunk := connection.recv(4096):
+                said += chunk
+    report.equal(said.split(b"\r\n\r\n", 1)[-1], b"", "runtime: nothing is said on the address for loading again")
+    for signed_in, status in ((True, 404), (False, 403)):
+        plain = server.get(LIVE_RELOAD, signed_in=signed_in)
+        report.equal(plain.status, status, f"runtime: the address for loading again, asked as a page{'' if signed_in else ', not signed in'}")
+        check_page_headers(report, plain, "runtime: the address for loading again, asked as a page")
+
+    # The runtime tells the Worker which protocol a request used, and a
+    # client of the local server can choose the name. The Worker answers a
+    # name it has never heard of like any other request.
+    for protocol in ("HTTP/9", "", "h2"):
+        chosen = server.get("/", {"MF-CF-Blob": json.dumps({"httpProtocol": protocol})})
+        report.equal(chosen.status, 200, f"runtime: a protocol named {protocol!r}")
+        check_page_headers(report, chosen, f"runtime: a protocol named {protocol!r}")
+        report.contains(chosen.text, "Signed in as Mika Sato", f"runtime: a protocol named {protocol!r}")
+    report.equal(server.get("/").status, 200, "runtime: the next request is answered")
+
+    # What the runtime answers by itself is no page and leaves no record.
+    # None of it gives anything of a tenant, with or without the key.
+    asked = [(path, {}, status) for path, status in RUNTIME_ADDRESSES]
+    asked += [("/", {name: value}, status) for name, value, status in RUNTIME_HEADERS]
+    for path, headers, status in asked:
+        for signed_in in (False, True):
+            answer = server.get(path, headers, signed_in=signed_in)
+            what = f"runtime: {path} {sorted(headers)}, {'signed in' if signed_in else 'not signed in'}"
+            report.equal(answer.status, status, f"{what}: the runtime's own answer")
+            report.check("content-security-policy" not in answer.headers, f"{what}: it is no page of the Worker")
+            for word in ("Sorano", "Mika", "Kita", "Signed in", server.key):
+                report.lacks(answer.body, word, what)
+    report.equal(server.get("/").status, 200, "runtime: the next request is answered, again")
+
+    # The local database is the one thing the runtime keeps. The shell
+    # asked for a store of captured requests, which would stand beside it.
+    kept = sorted(entry.name for entry in (server.state / "v3").iterdir())
+    report.check(set(kept) <= {"cache", "d1"}, f"runtime: it keeps the database and nothing else, found {kept}")
+
+
 def as_manager(server: Server, report: Report) -> None:
     check_sign_in(server, report)
+    check_runtime(server, report)
     home = server.get("/")
     report.equal(home.status, 200, "start page")
     check_page_headers(report, home, "start page")
@@ -449,7 +884,7 @@ def as_manager(server: Server, report: Report) -> None:
         report.contains(outside.text, "Sign-in required", f"host {host}")
         report.lacks(outside.text, "Sorano", f"host {host}")
         report.lacks(outside.text, "Mika", f"host {host}")
-    for host in (f"127.0.0.1:{server.port}", f"[::1]:{server.port}", f"LOCALHOST:{server.port}"):
+    for host in (f"localhost:{server.port}", f"[::1]:{server.port}", f"LOCALHOST:{server.port}"):
         report.equal(server.get("/", {"Host": host, **every_cookie}, signed_in=False).status, 200, f"host {host}")
 
     # Addresses that are no page.
@@ -477,6 +912,20 @@ def as_manager(server: Server, report: Report) -> None:
     report.equal(icon.status, 200, "icon")
     report.equal(icon.headers.get("content-type"), "image/svg+xml", "icon: content type")
     report.equal(server.get("/assets/nothing.css").status, 404, "a static file that does not exist")
+    # Static files are the one thing that is served without sign-in: the
+    # stylesheet and the icon hold nothing of a tenant.
+    for path, kind in (("/assets/app.css", "text/css; charset=utf-8"), ("/assets/favicon.svg", "image/svg+xml")):
+        public = server.get(path, signed_in=False)
+        report.equal(public.status, 200, f"{path}: served without sign-in")
+        report.equal(public.headers.get("content-type"), kind, f"{path}: content type")
+        for name, value in STATIC_HEADERS.items():
+            report.equal(public.headers.get(name), value, f"{path}: header {name}")
+        # A static file is read, and nothing else.
+        for method in ("POST", "DELETE", "PUT"):
+            report.equal(server.request(method, path, signed_in=False).status, 405, f"{path}: {method}")
+    # Nothing else of the directory of static files is served.
+    for path in ("/_headers", "/assets/", "/assets/../_headers", "/assets/nothing.css"):
+        report.equal(server.get(path, signed_in=False).status, 403, f"{path}: not signed in")
 
     # Every link of the pages leads somewhere.
     links = set()
@@ -609,30 +1058,434 @@ def as_inactive(server: Server, report: Report) -> None:
         report.lacks(anonymous.text, "not an active user", f"{path}: without the key")
 
 
-def check_log(server: Server, report: Report) -> None:
-    """The Worker writes one structured record per request, without content."""
+def as_nobody(server: Server, report: Report) -> None:
+    """A Worker without development sign-in: nobody is signed in, whatever a request presents."""
+    held = {"Cookie": f"{server.cookie_name}={server.key}; bevaring_dev_key={server.key}"}
+    refusals = []
+    for path in ("/", accounts_path("sorano"), "/nothing", dev.SIGN_IN_PATH, server.sign_in_path):
+        for headers in ({}, held):
+            refused = server.get(path, headers, signed_in=False)
+            what = f"{path.split('?')[0]}{' with a key' if headers else ''}"
+            report.equal(refused.status, 403, what)
+            check_page_headers(report, refused, what)
+            report.contains(refused.text, "Sign-in required", what)
+            report.contains(refused.text, "this environment has no sign-in method yet", what)
+            report.lacks(refused.text, "Open the sign-in link", what)
+            report.lacks(refused.text, "Sorano", what)
+            report.check("set-cookie" not in refused.headers, f"{what}: no cookie")
+            report.check("location" not in refused.headers, f"{what}: no redirect")
+            refusals.append(refused.body)
+    report.equal(len(set(refusals)), 1, "every address gets the same answer")
+    # The shell that started this server holds a user and a key. A Worker
+    # gets its variables from the file of the run and from nowhere else.
+    for held in (
+        {"Cookie": f"{server.cookie_name}={SHELL_KEY}; bevaring_dev_key={SHELL_KEY}"},
+        {},
+    ):
+        refused = server.get(f"{dev.SIGN_IN_PATH}?key={SHELL_KEY}" if not held else "/", held, signed_in=False)
+        report.equal(refused.status, 403, "a key from the developer's shell signs nobody in")
+        report.contains(refused.text, "this environment has no sign-in method yet", "a key from the developer's shell")
+        report.check("set-cookie" not in refused.headers, "a key from the developer's shell: no cookie")
+
+
+def as_misconfigured(server: Server, report: Report) -> None:
+    """A Worker whose configuration cannot be used serves nothing, whatever is asked of it."""
+    short_key = server.variables[dev.DEVELOPMENT_KEY_VARIABLE]
+    held = {"Cookie": f"{server.cookie_name}={short_key}"}
+    answers = [
+        ("GET /", server.get("/", signed_in=False)),
+        ("GET / with the key", server.get("/", held, signed_in=False)),
+        ("the sign-in link", server.get(f"{dev.SIGN_IN_PATH}?key={short_key}", signed_in=False)),
+        ("POST /", server.request("POST", "/", signed_in=False)),
+        ("HEAD /", server.request("HEAD", "/", signed_in=False)),
+        # Also a request that cannot be read: it is no bad request here.
+        (
+            "a header that cannot be read",
+            server.raw(b"GET / HTTP/1.1\r\nHost: %s\r\nX-Probe: a\x01b\r\nConnection: close\r\n\r\n" % server.host.encode()),
+        ),
+    ]
+    for what, answer in answers:
+        report.equal(answer.status, 500, what)
+        for name, value in SECURITY_HEADERS.items():
+            report.equal(answer.headers.get(name), value, f"{what}: header {name}")
+        # Without a usable configuration the environment is unknown, and
+        # the response is as strict as a hosted one.
+        report.equal(answer.headers.get("strict-transport-security"), "max-age=31536000", f"{what}: as strict as hosted")
+        report.check("set-cookie" not in answer.headers, f"{what}: no cookie")
+        if what == "HEAD /":
+            report.equal(answer.body, "", f"{what}: no body")
+            continue
+        report.contains(answer.text, "Something went wrong", what)
+        report.contains(answer.text, "Reference: ", what)
+        # The page says nothing of the reason.
+        for word in ("BEVARING", "variable", short_key):
+            report.lacks(answer.body, word, f"{what}: the page does not say why")
+    server.seen["requests"] = str(len(answers))
+
+
+def misconfigured_records(server: Server, report: Report) -> None:
+    """Every request of a Worker whose configuration cannot be used is recorded with the reason."""
+    short_key = server.variables[dev.DEVELOPMENT_KEY_VARIABLE]
     records = server.log_records()
-    report.check(len(records) >= 5, f"log: only {len(records)} records")
-    private = ["sorano", "kumori", "Sorano", "Mika", "Kita", demo.KITA, demo.MIKA, "lang=", "localhost", server.key]
+    # One more than was asked here: the server asks itself once when it starts.
+    report.equal(len(records), int(server.seen.get("requests") or 0) + 1, "log: one record per request")
     for record in records:
-        report.equal(
-            sorted(record),
-            sorted(["event", "reference", "method", "route", "status", "outcome", "duration_ms"]),
-            "log: fields",
-        )
+        report.equal(record.get("outcome"), "misconfigured", "log: outcome")
+        report.equal(record.get("status"), 500, "log: status")
+        report.equal(record.get("route"), "unmatched", "log: route")
+        # The reason names the variable and never its value.
+        report.contains(record.get("detail", ""), dev.DEVELOPMENT_KEY_VARIABLE, "log: the reason names the variable")
+        report.lacks(json.dumps(record), short_key, "log: the reason does not hold the value")
+
+
+def as_without_schema(server: Server, report: Report) -> None:
+    """A database that cannot answer: the person gets a reference, and the log the reason."""
+    # Sign-in is the exchange of the key and asks the database nothing.
+    failed = server.get("/")
+    report.equal(failed.status, 503, "start page")
+    check_page_headers(report, failed, "start page")
+    report.contains(failed.text, "Temporarily unavailable", "start page")
+    shown = re.search(r"Reference: ([0-9a-f-]{36})", failed.text)
+    report.check(shown is not None, "start page: a reference is shown")
+    server.seen["reference"] = shown.group(1) if shown else None
+    server.seen["page"] = failed.text
+    # A person who is not signed in is refused before the database is asked.
+    report.equal(server.get("/", signed_in=False).status, 403, "not signed in")
+
+
+def failure_record(server: Server, report: Report) -> None:
+    """The record of a failed request carries the reference of its page, and the reason."""
+    records = [record for record in server.log_records() if record.get("status") == 503]
+    report.equal(len(records), 1, "log: one record of the failure")
+    for record in records:
+        report.equal(record.get("outcome"), "unavailable", "log: outcome")
+        report.equal(record.get("reference"), server.seen.get("reference"), "log: the reference of the page")
+        detail = record.get("detail", "")
+        report.check(len(detail) > 0, "log: the reason is recorded")
+        # The page shows nothing of the reason.
+        for word in [part for part in re.split(r"[^A-Za-z_]+", detail) if len(part) > 5]:
+            report.lacks(server.seen.get("page") or "", word, f"start page: the reason ({word}) is not shown")
+
+
+def check_records(server: Server, report: Report, *, with_reason: bool = False) -> None:
+    """The Worker writes one structured record per request, without content.
+
+    `with_reason`: the records of this server say why a request failed.
+    """
+    records = server.log_records()
+    # Every page of the Worker that this check received left a record, and
+    # so did the page the server asked itself for when it started. Requests
+    # that were sent as bytes, without waiting for a page, left more.
+    report.check(len(records) >= server.pages + 1, f"log: {len(records)} records for {server.pages} pages and the start")
+    if records:
+        first = records[0]
+        report.equal((first.get("method"), first.get("route")), ("GET", "unmatched"), "log: the first record is the server asking itself")
+        report.check(first.get("status") in (403, 500), f"log: the server asked as nobody, status {first.get('status')}")
+    private = ["sorano", "kumori", "Sorano", "Mika", "Kita", demo.KITA, demo.MIKA, "lang=", "localhost", dev.LOOPBACK, server.key]
+    fields = ["event", "reference", "method", "route", "status", "outcome", "duration_ms"]
+    for record in records:
+        expected = [*fields, "detail"] if with_reason and "detail" in record else fields
+        report.equal(sorted(record), sorted(expected), "log: fields")
         report.check(
-            record["route"] in ("/", "/t/{tenant}/accounts", "/t/{tenant}/accounts/{account}", dev.SIGN_IN_PATH, "unmatched"),
-            f"log: route {record['route']!r} is a pattern",
+            record.get("route") in ("/", "/t/{tenant}/accounts", "/t/{tenant}/accounts/{account}", dev.SIGN_IN_PATH, "unmatched"),
+            f"log: route {record.get('route')!r} is a pattern",
         )
+        report.check(record.get("method") in ("GET", "HEAD", "OTHER"), f"log: method {record.get('method')!r} is one of three")
         line = json.dumps(record, ensure_ascii=False)
         for value in private:
             report.lacks(line, value, "log: a record holds no content of the request")
-    outcomes = {record["outcome"] for record in records}
-    for outcome in ("ok", "not_found", "method_not_allowed", "unauthenticated", "signed_in", "bad_request"):
-        report.check(outcome in outcomes, f"log: outcome {outcome} was recorded")
     # Nothing the server wrote holds the key: not the Worker's records, and
     # not the runtime's own lines about the variables and the requests.
-    report.lacks(server.log_path.read_text(encoding="utf-8"), server.key, "log: the key is written nowhere")
+    output = server.log_path.read_text(encoding="utf-8")
+    for value in {server.key, SHELL_KEY, *server.variables.values()}:
+        report.lacks(output, value, "log: no variable of the Worker is written anywhere")
+    # The runtime's tool writes a line of its own for a request: the
+    # method, the path and the status. A path holds the short name of an
+    # organization and the identifier of an account. It holds no query,
+    # and the line holds nothing a page showed.
+    for value in ("?", "key=", "lang=", "Sorano", "Kumori", "Kita", "Mika", "Dashboard"):
+        for line in output.splitlines():
+            if "[wrangler:info]" in line and any(f" {method} /" in line for method in ("GET", "HEAD", "POST", "DELETE", "PUT", "PATCH")):
+                report.lacks(line, value, "log: a line of the runtime about a request holds its path and no more")
+    # What the shell asked for would show here: a debugger in the server's
+    # own process, what Node.js and the runtime's tool do step by step, and
+    # variables of the Worker taken from the environment.
+    for sign in ("Debugger listening", "Updating config", "NET ", "process.env"):
+        report.lacks(output, sign, "log: nothing that the developer's shell asked for is printed")
+    report.equal(gone(server.mark), [], "no process of the server is left")
+
+
+def check_outcomes(server: Server, report: Report) -> None:
+    """The scenario of the manager meets every ordinary outcome, and each is recorded."""
+    outcomes = {record.get("outcome") for record in server.log_records()}
+    for outcome in ("ok", "not_found", "method_not_allowed", "unauthenticated", "signed_in", "bad_request"):
+        report.check(outcome in outcomes, f"log: outcome {outcome} was recorded")
+
+
+# How the tool is stopped once it has printed the link: Ctrl+C, an
+# impatient Ctrl+C again and again, a request to end, the end of the
+# terminal, and an end by force that leaves the tool no chance to stop
+# anything.
+TOOL_STOPS = {
+    "interrupted": signal.SIGINT,
+    "interrupted again and again": signal.SIGINT,
+    "ended": signal.SIGTERM,
+    "hung up": signal.SIGHUP,
+    "killed": signal.SIGKILL,
+}
+# How it is stopped while the server still starts.
+TOOL_EARLY_STOPS = {
+    "ended while the server starts": signal.SIGTERM,
+    "killed while the server starts": signal.SIGKILL,
+}
+
+# What `check_tool` runs in a process of its own: the function behind
+# `tools/dev.py serve`, on a database and in a directory of this check.
+# With a fourth argument the tool does not see that the port is taken: so
+# it is when another program takes the port just after the tool looked.
+TOOL_CHILD = """
+import sys
+from pathlib import Path
+sys.path.insert(0, "tools")
+import dev
+dev.SIGN_IN_DIRECTORY = Path(sys.argv[3])
+if len(sys.argv) > 4:
+    dev.port_is_free = lambda port: True
+sys.exit(dev.serve("viewer", int(sys.argv[1]), Path(sys.argv[2])))
+"""
+
+
+class Tool:
+    """A run of `tools/dev.py serve`, started from the shell of `FOREIGN_SHELL`."""
+
+    def __init__(self, port: int, directory: Path, *, blind: bool = False) -> None:
+        self.port = port
+        self.mark = f"tool-{port}-{time.monotonic_ns()}"
+        self.printed = b""
+        arguments = [str(port), str(STATE), str(directory)] + (["blind"] if blind else [])
+        with foreign_shell(self.mark):
+            self.process = subprocess.Popen(
+                [sys.executable, "-B", "-c", TOOL_CHILD, *arguments],
+                cwd=ROOT,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                start_new_session=True,
+            )
+
+    def read(self, timeout: float, until: Callable[[bytes], bool] | None = None) -> bool:
+        """Reads what the tool and its server print. True: `until` holds, or, without it, they printed all they had."""
+        assert self.process.stdout is not None
+        descriptor = self.process.stdout.fileno()
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            readable, _, _ = select.select([descriptor], [], [], 0.2)
+            if not readable:
+                continue
+            chunk = os.read(descriptor, 65536)
+            if not chunk:
+                # Nobody holds the other end any more: the tool and
+                # everything it started have ended.
+                return until is None
+            self.printed += chunk
+            if until is not None and until(self.printed):
+                return True
+        return False
+
+    def link(self, timeout: float) -> str | None:
+        """The sign-in link, once the tool has printed its line."""
+        pattern = re.compile(rb"(http://\S+%s\S+)\s" % re.escape(dev.SIGN_IN_PATH.encode()))
+        if not self.read(timeout, lambda printed: pattern.search(printed) is not None):
+            return None
+        found = pattern.search(self.printed)
+        return found.group(1).decode("ascii") if found else None
+
+    @property
+    def text(self) -> str:
+        return self.printed.decode("utf-8", "replace")
+
+    def ended(self, timeout: float) -> int | None:
+        """The exit status of the tool. None: it has not ended."""
+        try:
+            return self.process.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            return None
+
+    def clear(self) -> None:
+        """Whatever happened, nothing of this run stays behind."""
+        for process in marked(self.mark):
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.kill(process, signal.SIGKILL)
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            self.process.wait(timeout=10)
+        if self.process.stdout is not None:
+            self.process.stdout.close()
+
+
+def alive(processes: set[int]) -> set[int]:
+    """Which of these processes still exist."""
+    return {process for process in processes if Path(f"/proc/{process}").exists()}
+
+
+def files_with(directory: Path, secret: str) -> list[str]:
+    """The files of a directory that hold a secret."""
+    found = []
+    for entry in sorted(directory.rglob("*")) if directory.exists() else []:
+        with contextlib.suppress(OSError):
+            if entry.is_file() and secret.encode() in entry.read_bytes():
+                found.append(entry.name)
+    return found
+
+
+def check_stopped(tool: Tool, report: Report) -> None:
+    """After a stop: no process, no listener, and everything printed is read."""
+    report.equal(gone(tool.mark), [], "no process is left")
+    with socket.socket() as probe:
+        probe.settimeout(1.0)
+        report.check(probe.connect_ex((dev.LOOPBACK, tool.port)) != 0, "nothing listens on the port")
+    report.check(tool.read(10), "everything the tool and the server printed was read")
+
+
+def check_variables_file(report: Report) -> None:
+    """The file that hands the key to the runtime: private, of one run alone, and gone afterwards."""
+    report.context = "variables file"
+    directory = WORK / "variables"
+    directory.mkdir(parents=True, exist_ok=True)
+    # What a tool left behind long ago when it was ended by force, and
+    # what a tool is using right now.
+    old, fresh = directory / "sign-in-1.old.vars", directory / "sign-in-1.fresh.vars"
+    for left in (old, fresh):
+        left.write_text("A=b\n", encoding="utf-8")
+    long_ago = time.time() - dev.VARIABLES_LEFT_BEHIND_S - 60
+    os.utime(old, (long_ago, long_ago))
+    with dev.private_variables({"A": "b", "C": "d"}, 1, directory) as first:
+        with dev.private_variables({"A": "e"}, 1, directory) as second:
+            report.check(first != second, "two runs on one port do not share a file")
+            report.equal(second.read_text(encoding="utf-8"), "A=e\n", "the file of the second run")
+        report.equal(first.read_text(encoding="utf-8"), "A=b\nC=d\n", "the file of the first run is its own")
+        report.equal(stat.S_IMODE(first.stat().st_mode), 0o600, "only its owner can read the file")
+        report.check(not second.exists(), "the file of the second run is removed")
+        report.check(not old.exists(), "a file that was left behind long ago is removed")
+        report.check(fresh.exists(), "a file that another run may be using is left alone")
+    report.check(not first.exists(), "the file of the first run is removed")
+    report.equal(sorted(entry.name for entry in directory.iterdir()), [fresh.name], "nothing else is in the directory")
+    fresh.unlink()
+
+
+def check_tool(report: Report) -> None:
+    """`tools/dev.py serve` itself: what it prints, what it leaves behind, and how it ends."""
+    directory = WORK / "tool"
+    for how, stop in TOOL_STOPS.items():
+        report.context = f"tool, {how}"
+        port = free_port()
+        tool = Tool(port, directory)
+        try:
+            link = tool.link(READY_TIMEOUT_S)
+            report.check(link is not None, f"the tool prints a sign-in link; it printed: {tool.text[-400:]!r}")
+            if link is None:
+                continue
+            origin = f"http://{dev.LOOPBACK}:{port}"
+            report.check(link.startswith(f"{origin}{dev.SIGN_IN_PATH}?key="), "the link names the address the server listens on")
+            key = link.rsplit("=", 1)[1]
+
+            family = process_family(tool.process.pid)
+            server = family - {tool.process.pid}
+            report.check(len(server) >= 3, f"the server and the runtime are running: {len(server)} processes")
+            check_listeners(tool.process.pid, port, report, "the tool's server")
+            check_environments(server, report, "the tool's server", [key])
+            report.equal(watches_of(server), 0, "the tool's server watches no file")
+            # A value on a command line can be read by every user of the machine.
+            read = 0
+            for process in sorted(family):
+                with contextlib.suppress(OSError):
+                    arguments = Path(f"/proc/{process}/cmdline").read_bytes().decode("utf-8", "replace")
+                    read += 1
+                    report.lacks(arguments, key, "the key is in no argument of a process")
+            report.equal(read, len(family), "the arguments of every process were read")
+            # The server has read the file with the key, and the file is gone.
+            report.equal(files_with(directory, key), [], "no file holds the key while the server runs")
+            report.equal(sorted(entry.name for entry in directory.iterdir()), [], "the directory of the key is empty while the server runs")
+            # The link signs a browser in.
+            connection = http.client.HTTPConnection(dev.LOOPBACK, port, timeout=30)
+            try:
+                connection.request("GET", link.removeprefix(origin), headers={"Host": f"{dev.LOOPBACK}:{port}"})
+                report.equal(connection.getresponse().status, 303, "the link is accepted")
+            finally:
+                connection.close()
+
+            # SIGKILL: the tool gets no chance to stop anything. The server
+            # notices that the tool is gone, and ends by itself.
+            os.kill(tool.process.pid, stop)
+            if how == "interrupted again and again":
+                # Further requests arrive while the tool stops the server.
+                hammered_until = time.monotonic() + 5
+                while tool.process.poll() is None and time.monotonic() < hammered_until:
+                    os.kill(tool.process.pid, signal.SIGINT)
+                    time.sleep(0.005)
+            report.equal(tool.ended(40), -signal.SIGKILL if stop == signal.SIGKILL else 0, "the exit status of the tool")
+            check_stopped(tool, report)
+            report.equal(tool.text.count(key), 1, "the key is printed once, in the link, in everything that was printed")
+            report.equal(files_with(directory, key), [], "no file holds the key after the stop")
+        finally:
+            tool.clear()
+
+    for how, stop in TOOL_EARLY_STOPS.items():
+        report.context = f"tool, {how}"
+        port = free_port()
+        tool = Tool(port, directory)
+        try:
+            # The runtime's tool has read the variables and is starting the
+            # runtime: the moment between the start and the link.
+            started = tool.read(READY_TIMEOUT_S, lambda printed: b"Starting local server" in printed or b"/auth/development" in printed)
+            report.check(started and "/auth/development" not in tool.text, f"the server is starting; the tool printed: {tool.text[-300:]!r}")
+            report.check(len(process_family(tool.process.pid)) >= 2, "the tool has started the server")
+            os.kill(tool.process.pid, stop)
+            report.equal(tool.ended(40), -signal.SIGKILL if stop == signal.SIGKILL else 0, "the exit status of the tool")
+            check_stopped(tool, report)
+            report.lacks(tool.text, dev.SIGN_IN_PATH, "no link is printed for a server that was stopped")
+            left = sorted(entry.name for entry in directory.iterdir())
+            if stop == signal.SIGKILL:
+                # A tool that is ended by force while the server starts
+                # cannot remove the file. Its key opens nothing: the server
+                # that was to read it is gone. The next run removes it.
+                report.check(len(left) <= 1, f"at most the file of this run is left: {left}")
+                for name in left:
+                    report.equal(stat.S_IMODE((directory / name).stat().st_mode), 0o600, "only its owner can read the file that is left")
+                    (directory / name).unlink()
+            else:
+                report.equal(left, [], "the file with the key is removed")
+        finally:
+            tool.clear()
+
+    # The port is taken, by this check.
+    with socket.socket() as taken:
+        taken.bind((dev.LOOPBACK, 0))
+        taken.listen(1)
+        port = taken.getsockname()[1]
+        for how, blind in (("on a port that is taken", False), ("on a port that is taken just after it looked", True)):
+            report.context = f"tool, {how}"
+            tool = Tool(port, directory, blind=blind)
+            try:
+                began = time.monotonic()
+                status = tool.ended(60)
+                report.check(status not in (None, 0), f"the tool ends with a failure, status {status}")
+                report.check(time.monotonic() - began < 30, "the tool says so at once, and does not wait for a server")
+                check_stopped_beside(tool, report)
+                report.lacks(tool.text, dev.SIGN_IN_PATH, "no link is printed")
+                if blind:
+                    report.contains(tool.text, "Address already in use", "the server says what is wrong")
+                    report.contains(tool.text, "dev: the server ended before it was ready", "the tool says what happened")
+                else:
+                    report.contains(tool.text, f"dev: port {port} is in use", "the tool says what is wrong")
+                report.equal(sorted(entry.name for entry in directory.iterdir()) if directory.exists() else [], [], "no file with a key is left")
+            finally:
+                tool.clear()
+
+
+def check_stopped_beside(tool: Tool, report: Report) -> None:
+    """After a start that failed on a port that another program holds: no process, and everything printed is read."""
+    report.equal(gone(tool.mark), [], "no process is left")
+    report.check(tool.read(10), "everything the tool and the server printed was read")
 
 
 @dataclass(frozen=True)
@@ -642,17 +1495,39 @@ class Run:
     label: str
     persona: str
     scenario: Callable[[Server, Report], None]
-    aged: bool = False
+    # The database: data seeded just now, unless said otherwise.
+    state: Path = STATE
+    # What the Worker is given: the user and the key, unless said otherwise.
+    variables: Callable[[str, str], dict[str, str]] = user_and_key
+    # Whether the sign-in link works on this server.
+    signs_in: bool = True
+    # Whether the records of this server say why a request failed.
+    with_reason: bool = False
+    # What is checked in the server's output, once the server has stopped
+    # and the output is complete.
+    afterwards: Callable[[Server, Report], None] | None = None
 
 
 RUNS = [
-    Run("manager", "manager", as_manager),
+    Run("manager", "manager", as_manager, afterwards=check_outcomes),
     Run("csm", "csm", as_csm),
     Run("viewer", "viewer", as_viewer),
     Run("admin", "admin", as_admin),
     Run("other", "other", as_other),
     Run("inactive", "inactive", as_inactive),
-    Run("manager-days-later", "manager", as_manager_days_later, aged=True),
+    Run("manager-days-later", "manager", as_manager_days_later, state=STATE_AGED),
+    Run("no-sign-in", "manager", as_nobody, variables=lambda _user, _key: {}, signs_in=False),
+    Run(
+        "unusable-configuration",
+        "manager",
+        as_misconfigured,
+        # A key that is too short to be one.
+        variables=lambda user, key: user_and_key(user, key[:10]),
+        signs_in=False,
+        with_reason=True,
+        afterwards=misconfigured_records,
+    ),
+    Run("no-schema", "manager", as_without_schema, state=STATE_EMPTY, with_reason=True, afterwards=failure_record),
 ]
 
 
@@ -663,6 +1538,10 @@ def main() -> int:
     if WORK.exists():
         shutil.rmtree(WORK)
     WORK.mkdir(parents=True)
+    # A description of the client that an earlier start let the runtime
+    # fetch. Nothing uses it. Without it, a start that asks the platform
+    # again writes it again, and the check at the end sees that.
+    CLIENT_DESCRIPTION.unlink(missing_ok=True)
     now_ms = int(time.time() * 1000)
     seeded = {STATE: now_ms, STATE_AGED: now_ms - AGED_DAYS * DAY_MS}
     for state, seeded_ms in seeded.items():
@@ -673,19 +1552,40 @@ def main() -> int:
     started = time.monotonic()
     for run in RUNS:
         report.context = run.label
-        state = STATE_AGED if run.aged else STATE
         try:
-            with Server(run.label, run.persona, state, seeded[state]) as server:
-                server.sign_in(report)
+            with Server(run.label, run.persona, run.state, seeded.get(run.state, now_ms), run.variables) as server:
+                if run.signs_in:
+                    server.sign_in(report)
                 run.scenario(server, report)
-            if run.label == "manager":
-                check_log(server, report)
+            # The server has stopped, and its output is complete.
+            check_records(server, report, with_reason=run.with_reason)
+            if run.afterwards is not None:
+                run.afterwards(server, report)
         except (RuntimeError, OSError, http.client.HTTPException) as error:
             report.failures.append(f"[{run.label}] {error}")
+    for part in (check_variables_file, check_tool):
+        try:
+            part(report)
+        except (RuntimeError, OSError, http.client.HTTPException) as error:
+            report.failures.append(f"[{report.context}] {error}")
+
+    report.context = "what the runtime wrote"
+    # The runtime's tool keeps a log file of its own unless it is told not
+    # to, and a message in it can name the address of a request. The
+    # project's tools tell it not to. The servers of the runs above were
+    # told where such a file would go; a server of `tools/dev.py serve` is
+    # started with the same settings.
+    written = sorted(path.name for path in TOOL_LOGS.rglob("*") if path.is_file()) if TOOL_LOGS.exists() else []
+    report.equal(written, [], "the runtime's tool writes no log file of its own")
+    # The shell of every start asked for these two.
+    report.check(not RUNTIME_CONFIGURATION.exists(), "the runtime's configuration is written to no file")
+    report.check(not CLIENT_DESCRIPTION.exists(), "no start asked the platform to describe the client")
+
+    tool_runs = len(TOOL_STOPS) + len(TOOL_EARLY_STOPS) + 2
     for failure in report.failures:
         print(f"e2e: FAILED {failure}")
     print(
-        f"e2e: {report.checks} checks in {len(RUNS)} runs in "
+        f"e2e: {report.checks} checks in {len(RUNS)} runs and {tool_runs} runs of the tool in "
         f"{time.monotonic() - started:.0f} s, {len(report.failures)} failed",
         flush=True,
     )

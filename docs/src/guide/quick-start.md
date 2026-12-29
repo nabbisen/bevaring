@@ -1,8 +1,10 @@
 # Quick start
 
 This page takes you from a fresh copy of the repository to the
-demonstration in your browser. Everything runs on your own machine. No
-account with any service is needed, and nothing is sent anywhere.
+demonstration in your browser. Everything runs on your own machine, and
+no account with any service is needed. The setup and the first build
+download tools and libraries from the public package registries. The
+running demonstration sends nothing anywhere.
 
 Bevaring 0.1.0 is a foundation: it shows fictional demonstration data and
 has no sign-in for real users. **Do not put real customer data into it.**
@@ -35,18 +37,21 @@ When the server is ready, it prints a **sign-in link**:
 dev: Bevaring is running in the environment 'local', on this machine only.
 dev: Open this link to sign in as the demonstration user 'manager':
 
-    http://localhost:8787/auth/development?key=…
+    http://127.0.0.1:8787/auth/development?key=…
 
 dev: The link works until this server stops. Stop it with Ctrl+C.
 ```
 
 Open that link in your browser. It signs this browser in and takes you to
-the start page.
+the start page. Use the link as it is printed: it names the address the
+server listens on, and a browser that is signed in at `127.0.0.1` is not
+signed in at `localhost`.
 
 The link carries a key that is made anew every time the server starts.
-Without it, every address answers "Sign-in required": a page of another
-website that is open in your browser cannot read the demonstration. Treat
-the link like a password for as long as the server runs.
+Without it, the application shows no page and answers "Sign-in required":
+a page of another website that is open in your browser cannot read the
+demonstration. Treat the link like a password for as long as the server
+runs.
 
 ## 3. Look around
 

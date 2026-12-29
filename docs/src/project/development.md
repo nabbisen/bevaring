@@ -62,13 +62,40 @@ your browser: it signs that browser in and leads to the start page.
   stop it and start it with another `--as`.
 - To see two users side by side, start a second server with `--port` and
   open its link in the same browser. Each server has a cookie of its own.
-- Without the key every address answers "Sign-in required". The
+- Without the key the application shows no page: it answers "Sign-in
+  required" at every address. The stylesheet and the icon are public
+  files. The
   [security design](../design/security.md#the-local-development-server)
   says what the key protects against and what it does not.
 
-The tools start the local runtime bound to the loopback address, without
-its usage reporting, and without its own explorer of local data. Start
-the server with the tools, not with Wrangler by hand.
+**What the local server is.** The tools start the local runtime on the
+loopback address `127.0.0.1`, without its debugger, its explorer of local
+data, its own log file and its usage reporting, and the server ends with
+the tool that started it
+([ADR 0013](../adr/0013-local-server-through-the-runtimes-interface.md)).
+Four things follow that differ from the runtime's own command:
+
+- **The server serves what was built when it started.** It watches no
+  file. After `build`, stop the server and start it again.
+- **A setting in your shell does not reach it.** Variables that configure
+  Wrangler, the local runtime or Node.js (`WRANGLER_…`, `MINIFLARE_…`,
+  `CLOUDFLARE_…`, `NODE_OPTIONS`, `DEBUG` and the like) are not handed on
+  by the tools. What the server is, is decided in `tools/` and nowhere
+  else.
+- **The terminal shows two lines for a request**: the Worker's record,
+  which holds the pattern of the route, and a line of the runtime, which
+  holds the method, the path and the status. Neither holds a query.
+- **The server makes no request to another machine.** The runtime's tool
+  keeps one file outside the working copy all the same: a random
+  identifier of the installation, in its configuration directory under
+  your home directory. With the usage reports off, it is sent nowhere.
+
+Start the server with the tools, not with Wrangler by hand: the runtime's
+own command opens a debugger that lets every program of the machine into
+the Worker without sign-in.
+
+The tools offer no debugger for a running Worker. The request pipeline is
+plain Rust; debug it natively, in a test.
 
 ## The gates
 
@@ -188,7 +215,18 @@ The rules between the crates are in
 2. Run every gate. For the platform unit (the `worker` crate,
    `worker-build`, Wrangler, the compatibility date) the end-to-end gate
    is the proof.
-3. One upgrade per change, with what was observed.
+3. With the platform unit, read again what the new runtime opens, what
+   it answers by itself, and which settings it takes from its
+   environment. Bring `tools/serve.mjs`, the settings that
+   `tools/common.py` pins and keeps out, the lists of the end-to-end
+   gate (the number of listeners among them) and the
+   [security design](../design/security.md#the-local-development-server)
+   up to date. The gate fails when a listed answer or the number of
+   listeners changes; it cannot see a setting or an address that is new.
+   The script uses an interface of Wrangler that may change with any
+   version
+   ([ADR 0013](../adr/0013-local-server-through-the-runtimes-interface.md)).
+4. One upgrade per change, with what was observed.
 
 **Add or change a workflow of the forge**
 
@@ -208,8 +246,9 @@ The rules between the crates are in
 | The build of `worker-build` fails in a cryptography crate | A system copy of that library in another version is being picked up. `setup` already builds the bundled sources; run it instead of `cargo install` by hand. |
 | `dev: the Worker is not built` | Run `python3 -B tools/dev.py build`, or use `demo`. |
 | The server does not start: the port is in use | Another server is running. Stop it, or pass `--port`. |
-| A page shows "Sign-in required" locally | The browser is not signed in to this run of the server. Open the sign-in link that the server printed when it started; a link of an earlier run no longer works. The address must be `localhost` or `127.0.0.1`. |
+| A page shows "Sign-in required" locally | The browser is not signed in to this run of the server. Open the sign-in link that the server printed when it started; a link of an earlier run no longer works. Stay at the address of the link, `127.0.0.1`: a browser that is signed in there is not signed in at `localhost`. |
 | "The development user is not an active user in this database" | The local database is empty or was replaced. Run `python3 -B tools/dev.py seed`. With `--as inactive` this answer is the demonstration. |
-| The server prints no sign-in link | It did not become ready. Its output says why; after two minutes the tool stops it. |
+| The server prints no sign-in link | It could not start. The server says why, and the tool ends with a failure at once. A server that says nothing for two minutes is stopped by the tool. |
+| A change to the code does not show in the browser | The server serves what was built when it started. Run `python3 -B tools/dev.py build`, then start the server again and open the new link. |
 | A gate waits a long time before it starts | The guard waits until the machine is cool and not busy. It says so while it waits. |
 | Every result says "Data may be out of date" | The demonstration data was loaded more than three days ago. The results show the state at that time, as they would for a source that stopped delivering. `python3 -B tools/dev.py seed` loads fresh data; `reset` deletes the database. |

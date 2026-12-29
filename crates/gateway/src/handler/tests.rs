@@ -184,6 +184,11 @@ fn holding_the_key(request: http::request::Builder) -> http::request::Builder {
     )
 }
 
+/// A request that could not be read, of which only the method is known.
+fn unreadable(method: &str) -> UnreadableRequest<'_> {
+    UnreadableRequest { method }
+}
+
 fn parts(request: http::request::Builder) -> Parts {
     request.body(()).unwrap().into_parts().0
 }
@@ -667,6 +672,41 @@ fn a_browser_stays_signed_in_to_two_local_servers() {
 }
 
 #[test]
+fn the_first_key_of_an_address_counts() {
+    let store = store();
+    let config = config(MANAGER);
+    for (query, status) in [
+        (format!("key={KEY}&key=wrong"), StatusCode::SEE_OTHER),
+        (format!("key=wrong&key={KEY}"), StatusCode::FORBIDDEN),
+        (format!("x=1&key={KEY}"), StatusCode::SEE_OTHER),
+        // The name of a parameter is read the way a form writes it.
+        (format!("%6bey={KEY}"), StatusCode::SEE_OTHER),
+        (format!("KEY={KEY}"), StatusCode::FORBIDDEN),
+        (format!("key={KEY}%20"), StatusCode::FORBIDDEN),
+        (format!("key=%20{KEY}"), StatusCode::FORBIDDEN),
+        (String::new(), StatusCode::FORBIDDEN),
+    ] {
+        let uri = format!("http://localhost:8787/auth/development?{query}");
+        let handled = serve_with(&store, &config, Request::get(&uri));
+        assert_eq!(handled.response.status(), status, "{query}");
+        assert_eq!(
+            header(&handled, "set-cookie").is_some(),
+            status == StatusCode::SEE_OTHER,
+            "{query}"
+        );
+    }
+    // The address of sign-in answers the key and nothing else: a browser
+    // that is signed in already and presents no key is refused there like
+    // every request without the key.
+    let handled = serve_with(
+        &store,
+        &config,
+        signed_in(Request::get("http://localhost:8787/auth/development")),
+    );
+    assert_not_signed_in(&handled, "the address of sign-in without a key");
+}
+
+#[test]
 fn the_address_of_sign_in_needs_no_directory_and_accepts_no_other_method() {
     let mut store = store();
     // The key is the proof. Who the user is, each page finds out anew.
@@ -691,7 +731,7 @@ fn the_address_of_sign_in_needs_no_directory_and_accepts_no_other_method() {
 
 #[test]
 fn a_request_that_cannot_be_read_is_a_bad_request() {
-    let handled = malformed("GET", "ref-4", Some(Environment::Local));
+    let handled = malformed(unreadable("GET"), "ref-4", Environment::Local);
     assert_eq!(handled.response.status(), StatusCode::BAD_REQUEST);
     assert_eq!(texts(&handled, "h1"), ["Bad request"]);
     assert_eq!(header(&handled, "content-language"), Some("en"));
@@ -706,25 +746,23 @@ fn a_request_that_cannot_be_read_is_a_bad_request() {
     // The fault is the request's, not the service's.
     assert!(!handled.record.is_failure());
 
-    let head = malformed("HEAD", "ref-4", Some(Environment::Local));
+    let head = malformed(unreadable("HEAD"), "ref-4", Environment::Local);
     assert_eq!(head.response.status(), StatusCode::BAD_REQUEST);
     assert!(head.response.body().is_empty());
     assert_eq!(head.record.method, "HEAD");
 
     // The log never repeats a method name it does not know.
     for method in ["POST", "get", "PROPFIND", "", "G\nET"] {
-        let other = malformed(method, "ref-4", Some(Environment::Production));
+        let other = malformed(unreadable(method), "ref-4", Environment::Production);
         assert_eq!(other.response.status(), StatusCode::BAD_REQUEST);
         assert_eq!(other.record.method, "OTHER", "{method:?}");
         assert!(!other.response.body().is_empty());
+        // A hosted environment is served over HTTPS only.
+        assert_eq!(
+            header(&other, "strict-transport-security"),
+            Some("max-age=31536000")
+        );
     }
-
-    // Without a known environment the response is as strict as a hosted one.
-    let unknown = malformed("GET", "ref-4", None);
-    assert_eq!(
-        header(&unknown, "strict-transport-security"),
-        Some("max-age=31536000")
-    );
 }
 
 #[test]
@@ -883,9 +921,16 @@ fn every_answer_carries_the_security_headers() {
             &config(MANAGER),
             Request::post("http://localhost:8787/"),
         ),
-        malformed("GET", "ref-2", Some(Environment::Local)),
+        malformed(unreadable("GET"), "ref-2", Environment::Local),
         misconfigured(
-            &PageRequest::from_parts(&parts(Request::get("http://localhost:8787/"))),
+            Ok(&PageRequest::from_parts(&parts(Request::get(
+                "http://localhost:8787/",
+            )))),
+            "ref-2",
+            &ConfigError::EnvironmentMissing,
+        ),
+        misconfigured(
+            Err(unreadable("GET")),
             "ref-2",
             &ConfigError::EnvironmentMissing,
         ),
@@ -910,7 +955,9 @@ fn every_answer_carries_the_security_headers() {
     }
     assert_eq!(
         statuses,
-        [200, 200, 200, 404, 404, 403, 403, 403, 303, 405, 400, 500]
+        [
+            200, 200, 200, 404, 404, 403, 403, 403, 303, 405, 400, 500, 500
+        ]
     );
 }
 
@@ -934,7 +981,7 @@ fn every_link_of_every_page_leads_to_a_page() {
             &config(MANAGER),
             Request::get(format!("http://localhost:8787/auth/development?key={KEY}")),
         ),
-        malformed("GET", "ref-5", Some(Environment::Local)),
+        malformed(unreadable("GET"), "ref-5", Environment::Local),
     ];
     let anchor = Selector::parse("a[href]").unwrap();
     let mut followed = 0;
@@ -978,12 +1025,56 @@ fn the_log_entry_holds_no_value_of_the_request() {
 }
 
 #[test]
+fn a_configuration_that_cannot_be_used_answers_a_request_that_cannot_be_read_the_same_way() {
+    let handled = misconfigured(
+        Err(unreadable("GET")),
+        "ref-6",
+        &ConfigError::DatabaseMissing,
+    );
+    // Not a bad request: the Worker serves nothing, whatever is asked.
+    assert_eq!(handled.response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(handled.record.outcome, "misconfigured");
+    assert_eq!(handled.record.status, 500);
+    assert_eq!(handled.record.method, "GET");
+    assert!(handled.record.is_failure());
+    assert_eq!(
+        handled.record.detail.as_deref(),
+        Some("the database binding DB is missing")
+    );
+    // The request chose no language, and the person gets the reference.
+    assert_eq!(header(&handled, "content-language"), Some("en"));
+    assert_eq!(texts(&handled, "main .reference").len(), 1);
+    assert!(!handled.response.body().contains("DB"));
+    // Without a known environment the response is as strict as a hosted one.
+    assert_eq!(
+        header(&handled, "strict-transport-security"),
+        Some("max-age=31536000")
+    );
+
+    let head = misconfigured(
+        Err(unreadable("HEAD")),
+        "ref-6",
+        &ConfigError::DatabaseMissing,
+    );
+    assert_eq!(head.response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    assert!(head.response.body().is_empty());
+    assert_eq!(head.record.method, "HEAD");
+    // The log never repeats a method name it does not know.
+    let other = misconfigured(
+        Err(unreadable("G\nET")),
+        "ref-6",
+        &ConfigError::DatabaseMissing,
+    );
+    assert_eq!(other.record.method, "OTHER");
+}
+
+#[test]
 fn a_configuration_that_cannot_be_used_serves_nothing() {
     let parts = parts(Request::get(
         "http://localhost:8787/t/alpha/accounts?lang=ja",
     ));
     let handled = misconfigured(
-        &PageRequest::from_parts(&parts),
+        Ok(&PageRequest::from_parts(&parts)),
         "ref-3",
         &ConfigError::DevelopmentSignInOutsideLocal,
     );

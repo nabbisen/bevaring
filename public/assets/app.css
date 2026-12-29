@@ -77,7 +77,13 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--fg);
-  overflow-wrap: anywhere;
+  /*
+   * A word that is longer than its line is broken, and no other word is.
+   * `break-word` and not `anywhere`: with `anywhere` a column of a table
+   * or an item of the header may become as narrow as one letter, and then
+   * every word in it is broken.
+   */
+  overflow-wrap: break-word;
 }
 
 a {
@@ -126,6 +132,8 @@ main:focus {
 }
 
 .site-header p {
+  /* A name may be one long word. The item may become narrower than it. */
+  min-width: 0;
   margin: 0;
 }
 
@@ -152,7 +160,7 @@ nav ol {
 }
 
 .main-navigation {
-  flex: 1;
+  flex: 1 1 auto;
 }
 
 [aria-current] {
@@ -227,10 +235,19 @@ caption {
   font-size: 0.875rem;
 }
 
+/* A detail belongs to what stands before it, and takes a line of its own. */
+.detail {
+  display: block;
+}
+
 .reference {
   color: var(--muted);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 0.875em;
+}
+
+.breadcrumb li {
+  min-width: 0;
 }
 
 .breadcrumb li + li::before {
@@ -258,8 +275,14 @@ main > .notice,
 
 /* --- tables ------------------------------------------------------------ */
 
+/*
+ * A table that is wider than the page scrolls inside its own region, and
+ * the page does not. The region is a container, so that the caption can be
+ * as wide as the region and is read without scrolling.
+ */
 .table-wrap {
   overflow-x: auto;
+  container-type: inline-size;
 }
 
 table {
@@ -268,6 +291,7 @@ table {
 }
 
 caption {
+  max-width: 100cqi;
   padding: 0.25rem 0 0.5rem;
   text-align: start;
 }
@@ -280,15 +304,36 @@ td {
   vertical-align: top;
 }
 
+/*
+ * A cell keeps its natural units. A column is never narrower than a short
+ * label, a heading that is a phrase has room for a few words in a line, the
+ * cell that names a row has room for a name, and a value is not broken
+ * between the letters of a Japanese phrase or of a date. A table that does
+ * not fit then scrolls inside its region.
+ *
+ * Headings stand on the line above the values, so that a short heading
+ * beside a long one is next to its column.
+ */
 thead th {
+  min-width: calc(4em + 1.5rem);
   border-bottom: 2px solid var(--border-strong);
   color: var(--muted);
   font-size: 0.875rem;
   font-weight: 600;
+  vertical-align: bottom;
+}
+
+thead th.phrase {
+  min-width: calc(9em + 1.5rem);
 }
 
 tbody th {
+  min-width: 8rem;
   font-weight: 600;
+}
+
+td {
+  word-break: keep-all;
 }
 
 td.number {
@@ -382,10 +427,10 @@ td.number {
   }
 }
 
+/* The notice of demonstration data is printed: paper must say it too. */
 @media print {
   .skip-link,
-  .site-header nav,
-  .demonstration {
+  .site-header nav {
     display: none;
   }
 

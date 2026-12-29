@@ -148,8 +148,9 @@ it:
 - The default language of a tenant is stored and not used yet; without a
   choice or a browser preference the language is English.
 - Development sign-in protects a developer against pages of other sites.
-  It does not separate the programs of one machine: a browser sends the
-  cookie to every server on `localhost`. The
+  It does not separate the servers, the programs or the users of one
+  machine: a browser sends the cookie, and with it the key, to every
+  server on `127.0.0.1` that it visits. The
   [security design](../../docs/src/design/security.md#the-local-development-server)
   states what is protected and what is not.
 - The rule uses the latest priority recorded for a ticket, also for the
@@ -157,7 +158,7 @@ it:
 
 ## Security, privacy and tenancy
 
-The security design page describes the controls. In short: nothing is
+The security design page describes the controls. In short: no page is
 served without a signed-in person; the only way to be signed in works on
 a developer's own machine, for the browser that holds the key of the
 running server; there is no state-changing request; pages cannot run
@@ -172,40 +173,60 @@ design in three places: development sign-in rests on a key and no longer
 on the host name; every request is answered by the pipeline; and a
 result of the signal no longer moves with the clock. The
 [validation record](../../docs/src/design/validation.md), Run 3, lists
-every finding with its fix. This review does not replace the independent
-security review that is due before the pilot.
+every finding with its fix.
+
+Before the release the published foundation was audited for security in
+the same way, and its pages were looked at in a browser for the first
+time. The audit found no way to anything of a tenant without the key. It
+found that the local runtime, as the tools started it, was open beside
+the key: its debugger was on. The tools now start the runtime another
+way ([ADR 0013](../../docs/src/adr/0013-local-server-through-the-runtimes-interface.md)).
+The look at the pages found that they could not be read in a narrow
+window. The corrections were read once more before they were pushed.
+That reading found no way past the key either, and found that the
+corrections had left smaller things open beside it: a start that failed
+without a word, a server that stayed behind in that case, and sentences
+that said more than the gate held. Runs 5 and 6 of the validation record
+list every finding with what was done.
+
+None of these readings is a review by a person, and none replaces the
+independent security review that is due before the pilot.
 
 ## Accessibility and localization
 
 Every page exists in Japanese and English, declares its language, and is
 built from native HTML: landmarks, one top-level heading, ordered
 headings, captioned tables, lists. Nothing depends on script or on
-colour alone. The contrast of the stylesheet is computed by a gate. A
-manual evaluation with assistive technology has **not** been done; it is
-part of milestone 0.5.0.
+colour alone. The contrast of the stylesheet is computed by a gate. The
+layout was measured in one browser engine, at four widths and with the
+text spacing a reader may set (validation record, Run 5); no gate does
+that yet. A manual evaluation with assistive technology has **not** been
+done; it is part of milestone 0.5.0.
 
 ## Tests and evidence
 
-Measured on 2026-12-29, on the last commit before the release was
+Measured on 2026-12-30, on the last commit before the release was
 prepared:
 
 | Gate | Result |
 |---|---|
-| `policy` | 11 checks, no finding; their 74 self-tests pass |
+| `policy` | 12 checks, no finding; their 77 self-tests pass |
 | `fmt` | passes |
 | `lint` | no finding, natively and for `wasm32-unknown-unknown` |
-| `test` | 259 tests pass: core 61, backend 14, i18n 20, platform-cloudflare 52, ui 43, gateway 69 |
+| `test` | 268 tests pass: core 61, backend 14, i18n 20, platform-cloudflare 52, ui 43, gateway 78 |
 | `docs` | the book builds with every link resolved; the API documentation builds without warning |
 | `deny` | passes, with two recorded exceptions for unmaintained crates that come with the pinned frameworks |
-| `wasm` | release module 743,009 bytes, 185,269 bytes compressed; the budget is 1,000,000. The module names no path of the machine that built it |
-| `e2e` | 1,584 checks in 7 runs against the built Worker in the local Workers runtime, all pass: 6 demonstration users, and one of them again on data received five days ago |
+| `wasm` | release module 730,927 bytes, 180,808 bytes compressed; the budget is 1,000,000. The module names no path of the machine that built it |
+| `e2e` | 5,794 checks against the built Worker in the local Workers runtime, all pass, in three runs of the gate one after another. 10 runs of a server: 6 demonstration users, one of them again on data received five days ago, a server without sign-in, one with a configuration that cannot be used, and one whose database has no schema. Every server is started from a shell that sets what the local server must not take from it. 9 runs of the tool that starts the server: stopped in five ways after it printed the link, stopped in two ways while the server starts, and started twice on a port that is taken |
 
 A check that cannot fail protects nothing. Every policy check has
 self-tests that feed it the violation it exists for, and the gate runs
 them before the checks. The end-to-end gate was seen to fail before it
 passed. For the controls of development sign-in, the window of the
 signal and the capability gate, the defect was put back into the product
-code, and the tests and the end-to-end gate were seen to fail.
+code, and the tests and the end-to-end gate were seen to fail. The same
+was done for the isolation of tenants (validation record, Run 4) and for
+what the tools promise about the local server (Run 6).
 
 ## Requirements served
 

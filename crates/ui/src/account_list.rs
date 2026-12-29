@@ -50,7 +50,7 @@ impl AccountListPage<'_> {
         let window_note = self.window.map(|window| {
             let days = whole_days(self.parameters.window);
             let end = instant_text(messages, window.end);
-            view! { " " {messages.window_note(days, &end)} }
+            view! { " " <span class="detail">{messages.window_note(days, &end)}</span> }
         });
 
         let unlinked = (self.unlinked_tickets > 0).then(|| {
@@ -100,8 +100,8 @@ impl AccountListPage<'_> {
                             <tr>
                                 <th scope="col">{messages.column_account()}</th>
                                 <th scope="col">{messages.column_signal()}</th>
-                                <th scope="col">{messages.column_open_at_start()}</th>
-                                <th scope="col">{messages.column_open_at_end()}</th>
+                                <th scope="col" class="phrase">{messages.column_open_at_start()}</th>
+                                <th scope="col" class="phrase">{messages.column_open_at_end()}</th>
                             </tr>
                         </thead>
                         <tbody>{rows}</tbody>

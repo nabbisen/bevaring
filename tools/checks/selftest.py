@@ -14,7 +14,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from unittest import mock
 
-from . import book, capabilities, contrast, dependencies, files, hygiene, layout, links, rfcs, sql, versions, workflows
+from . import book, capabilities, contrast, dependencies, files, hygiene, layout, links, printing, rfcs, sql, versions, workflows
 from .files import without_comments
 
 
@@ -470,6 +470,31 @@ class Links(unittest.TestCase):
         ):
             self.assertIsNone(links.in_repository(target, self.FORGE), target)
             self.assertEqual(self.link_findings(target), [], target)
+
+
+class Printing(unittest.TestCase):
+    def test_a_debug_form_in_a_format_string_is_found(self) -> None:
+        for placeholder in ("{:?}", "{request:?}", "{:#?}", "{0:x?}", "{value:>8?}"):
+            source = f'fn record() -> String {{\n    format!("got {placeholder}", request)\n}}\n'
+            found = printing.findings_of("crates/gateway/src/log.rs", source)
+            self.assertEqual(len(found), 1, placeholder)
+            self.assertIn("crates/gateway/src/log.rs:2:", found[0])
+
+    def test_what_is_no_debug_form_passes(self) -> None:
+        for line in (
+            'format!("{value}")',
+            'format!("{value:>8}")',
+            'format!("what is {}?", value)',
+            "let value = { read()? };",
+            "Ok(Self { value: text.parse()? })",
+            '#[derive(Debug, Clone)]',
+            'formatter.write_str("Secret(..)")',
+        ):
+            self.assertEqual(printing.findings_of("crates/gateway/src/log.rs", line), [], line)
+
+    def test_a_comment_is_no_code(self) -> None:
+        source = without_comments('// A `{:?}` here would show the key.\nfn nothing() {}\n')
+        self.assertEqual(printing.findings_of("crates/gateway/src/log.rs", source), [])
 
 
 class Dependencies(unittest.TestCase):

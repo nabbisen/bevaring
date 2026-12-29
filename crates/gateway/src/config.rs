@@ -4,6 +4,8 @@ use core::fmt;
 
 use bevaring_core::id::UserId;
 
+use crate::secret;
+
 #[cfg(test)]
 mod tests;
 
@@ -155,17 +157,11 @@ impl DevelopmentKey {
     ///
     /// Every character is compared, whatever the earlier ones were, so the
     /// time the comparison takes says nothing about how much of a guess
-    /// was right.
+    /// was right. It does say whether the guess has the length of the key.
+    /// The length is no secret: the tool that makes the key is public.
     #[must_use]
     pub fn matches(&self, presented: &str) -> bool {
-        let key = self.0.as_bytes();
-        let presented = presented.as_bytes();
-        key.len() == presented.len()
-            && key
-                .iter()
-                .zip(presented)
-                .fold(0_u8, |difference, (a, b)| difference | (a ^ b))
-                == 0
+        secret::same(&self.0, presented)
     }
 
     /// The key as text, for the cookie that carries it.

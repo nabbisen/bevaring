@@ -45,8 +45,8 @@ fn request<'a>(
         locale_query: None,
         locale_cookie: None,
         accept_language: None,
-        sign_in_key: sign_in_key.map(str::to_owned),
-        session_key,
+        sign_in_key: sign_in_key.map(|key| Secret::new(key.to_owned())),
+        session_key: session_key.map(Secret::new),
     }
 }
 
@@ -188,7 +188,9 @@ fn the_key_is_exchanged_for_the_cookie_on_a_loopback_host_only() {
     let cookie = format!("bevaring_dev_key_8787={KEY}; Path=/; SameSite=Lax; HttpOnly");
     for host in ["localhost", "127.0.0.1", "[::1]"] {
         assert_eq!(
-            exchange(&config, &request(Some(host), None, Some(KEY))).as_deref(),
+            exchange(&config, &request(Some(host), None, Some(KEY)))
+                .as_ref()
+                .map(Secret::expose),
             Some(cookie.as_str()),
             "{host}"
         );
@@ -240,7 +242,9 @@ fn each_port_has_a_cookie_of_its_own() {
         };
         assert_eq!(
             exchange(&config, &request),
-            Some(format!("{name}={KEY}; Path=/; SameSite=Lax; HttpOnly"))
+            Some(Secret::new(format!(
+                "{name}={KEY}; Path=/; SameSite=Lax; HttpOnly"
+            )))
         );
     }
 }

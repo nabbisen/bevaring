@@ -25,8 +25,8 @@ fn the_head_of_a_request_is_read() {
     assert_eq!(request.locale_query.as_deref(), Some("ja"));
     assert_eq!(request.locale_cookie, Some("en"));
     assert_eq!(request.accept_language, Some("ja,en;q=0.5"));
-    assert_eq!(request.sign_in_key.as_deref(), Some("one"));
-    assert_eq!(request.session_key, Some("held"));
+    assert_eq!(request.sign_in_key, Some(Secret::new("one".to_owned())));
+    assert_eq!(request.session_key, Some(Secret::new("held")));
 }
 
 #[test]
@@ -64,6 +64,33 @@ fn the_host_comes_from_the_address_and_then_from_the_header() {
 }
 
 #[test]
+fn what_a_request_presents_as_the_key_is_never_printed() {
+    let parts = parts(
+        Request::get("http://localhost:8787/auth/development?key=key-in-the-address")
+            .header("cookie", "bevaring_dev_key_8787=key-in-the-cookie"),
+    );
+    let request = PageRequest::from_parts(&parts);
+    assert_eq!(
+        request.sign_in_key.as_ref().map(Secret::expose),
+        Some("key-in-the-address")
+    );
+    assert_eq!(
+        request.session_key.as_ref().map(Secret::expose),
+        Some("key-in-the-cookie")
+    );
+    let printed = format!("{request:?}");
+    assert!(
+        printed.contains("sign_in_key: Some(Secret(..))"),
+        "{printed}"
+    );
+    assert!(
+        printed.contains("session_key: Some(Secret(..))"),
+        "{printed}"
+    );
+    assert!(!printed.contains("key-in-the"), "{printed}");
+}
+
+#[test]
 fn the_key_is_read_from_the_cookie_of_the_port_the_request_names() {
     // A browser sends the cookies of every local server to each of them.
     let cookies =
@@ -75,7 +102,11 @@ fn the_key_is_read_from_the_cookie_of_the_port_the_request_names() {
         ("http://localhost:8789/", None),
     ] {
         let parts = parts(Request::get(uri).header("cookie", cookies));
-        assert_eq!(PageRequest::from_parts(&parts).session_key, key, "{uri}");
+        assert_eq!(
+            PageRequest::from_parts(&parts).session_key,
+            key.map(Secret::new),
+            "{uri}"
+        );
     }
     let by_header = parts(
         Request::get("/")
@@ -84,7 +115,7 @@ fn the_key_is_read_from_the_cookie_of_the_port_the_request_names() {
     );
     assert_eq!(
         PageRequest::from_parts(&by_header).session_key,
-        Some("second")
+        Some(Secret::new("second"))
     );
 }
 
@@ -159,6 +190,41 @@ fn the_cookie_is_found_among_others_and_across_header_fields() {
 }
 
 #[test]
+fn fields_joined_by_a_comma_are_no_list_of_cookies_and_the_first_of_a_name_counts() {
+    // The runtime joins two `Cookie` fields with a comma. What follows the
+    // comma is then part of the value before it, and no cookie of its own.
+    assert_eq!(
+        cookie_value(b"a=1, bevaring_locale=ja", LOCALE_COOKIE),
+        None
+    );
+    assert_eq!(
+        cookie_value(b"bevaring_locale=ja, a=1", LOCALE_COOKIE),
+        Some("ja, a=1")
+    );
+    // Of two cookies of one name, the first counts.
+    assert_eq!(
+        cookie_value(b"bevaring_locale=ja; bevaring_locale=en", LOCALE_COOKIE),
+        Some("ja")
+    );
+}
+
+#[test]
+fn a_name_before_the_host_is_not_the_host() {
+    for uri in [
+        "http://localhost@bevaring.example:8787/",
+        "http://localhost:8787@bevaring.example/",
+        "http://127.0.0.1@bevaring.example/",
+    ] {
+        let parts = parts(Request::get(uri));
+        assert_eq!(
+            PageRequest::from_parts(&parts).host,
+            Some("bevaring.example"),
+            "{uri}"
+        );
+    }
+}
+
+#[test]
 fn a_cookie_is_found_next_to_one_that_is_not_text() {
     // Cookies of other applications on the same host arrive in the same
     // header. One of them holding bytes that are no text must not cost
@@ -171,7 +237,7 @@ fn a_cookie_is_found_next_to_one_that_is_not_text() {
     );
     let request = PageRequest::from_parts(&parts);
     assert_eq!(request.locale_cookie, Some("ja"));
-    assert_eq!(request.session_key, Some("held"));
+    assert_eq!(request.session_key, Some(Secret::new("held")));
     // A value that is itself no text is no value.
     assert_eq!(cookie_value(b"bevaring_locale=\xff", LOCALE_COOKIE), None);
 }

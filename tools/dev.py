@@ -26,13 +26,13 @@ from __future__ import annotations
 import argparse
 import contextlib
 import gzip
-import http.client
 import os
 import re
 import secrets
 import shutil
 import signal
 import socket
+import stat
 import subprocess
 import sys
 import tempfile
@@ -50,6 +50,8 @@ WASM = BUNDLE / "index_bg.wasm"
 LOCAL_STATE = ROOT / ".wrangler"
 TOOLS = ROOT / ".tools"
 DEFAULT_PORT = 8787
+# The only address the local server listens on.
+LOOPBACK = "127.0.0.1"
 DEFAULT_PERSONA = "manager"
 
 # Development sign-in. The Worker defines the address and the names of the
@@ -199,7 +201,7 @@ def seed(persist_to: Path | None = None, now_ms: int | None = None) -> None:
         path.unlink(missing_ok=True)
     if result.returncode != 0:
         sys.stderr.write(result.stdout)
-        raise common.subprocess.CalledProcessError(result.returncode, "wrangler d1 execute")
+        raise subprocess.CalledProcessError(result.returncode, "wrangler d1 execute")
     print(
         f"seed: demonstration data loaded ({len(demonstration.TENANTS)} organizations, "
         f"{len(demonstration.ACCOUNTS)} accounts, {len(demonstration.TICKETS)} tickets)",
@@ -222,52 +224,64 @@ def new_key() -> str:
 
 
 def sign_in_link(port: int, key: str) -> str:
-    """The address that signs a browser in."""
-    return f"http://localhost:{port}{SIGN_IN_PATH}?key={key}"
+    """The address that signs a browser in.
+
+    It names the address the server listens on. The name `localhost` also
+    stands for another address of the machine, where this server does not
+    listen and another program could: a browser that tried that address
+    first would hand it the key.
+    """
+    return f"http://{LOOPBACK}:{port}{SIGN_IN_PATH}?key={key}"
+
+
+# The longest a file of `private_variables` is needed: a server reads it
+# while it starts. A file that is older was left behind by a tool that was
+# ended by force during a start, and the key in it opens nothing.
+VARIABLES_LEFT_BEHIND_S = 600.0
 
 
 @contextlib.contextmanager
-def sign_in_variables(user: str, key: str, port: int, directory: Path) -> Iterator[Path]:
-    """A private file that hands the variables of development sign-in to the runtime.
+def private_variables(variables: dict[str, str], port: int, directory: Path) -> Iterator[Path]:
+    """A private file that hands variables to the runtime of the server on `port`.
 
     A value on a command line can be read by every user of the machine while
     the command runs. A file that only its owner can read cannot. The file
-    is removed when the block ends; a file that an interrupted run left
-    behind is replaced by the next run on the same port.
+    belongs to this run alone: its name is shared with no other run, also
+    not with one that starts on the same port at the same moment. It is
+    removed when the block ends. The server reads it once, while it starts,
+    so the block ends when the server is ready.
+
+    Whether only the owner can read the file is checked, and not assumed:
+    some file systems do not keep it so.
     """
     directory.mkdir(parents=True, exist_ok=True)
-    path = directory / f"sign-in-{port}.vars"
-    # mkstemp creates a file that only its owner can read and write.
-    descriptor, name = tempfile.mkstemp(prefix=f"{path.name}.", dir=directory)
+    now = time.time()
+    for left_behind in directory.glob("sign-in-*.vars"):
+        with contextlib.suppress(OSError):
+            if now - left_behind.stat().st_mtime > VARIABLES_LEFT_BEHIND_S:
+                left_behind.unlink()
+    # mkstemp creates a file with a name of its own that only its owner can
+    # read and write.
+    descriptor, name = tempfile.mkstemp(prefix=f"sign-in-{port}.", suffix=".vars", dir=directory)
+    path = Path(name)
     try:
         with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-            handle.write(
-                f"{DEVELOPMENT_USER_VARIABLE}={user}\n{DEVELOPMENT_KEY_VARIABLE}={key}\n"
-            )
-        os.replace(name, path)
-    except BaseException:
-        Path(name).unlink(missing_ok=True)
-        raise
-    try:
+            if stat.S_IMODE(os.fstat(handle.fileno()).st_mode) & 0o077:
+                raise SystemExit(
+                    f"dev: a file in {directory} can be read by other users of this machine. "
+                    "The key of development sign-in is not written there. "
+                    "Use a working copy on a file system that keeps a file private."
+                )
+            handle.write("".join(f"{variable}={value}\n" for variable, value in variables.items()))
         yield path
     finally:
         path.unlink(missing_ok=True)
 
 
-def serve_command(port: int, variables: Path, persist_to: Path | None = None) -> list[str]:
-    """The command line that serves the built Worker on the loopback address."""
-    return common.wrangler(
-        "dev",
-        "--ip",
-        "127.0.0.1",
-        "--port",
-        str(port),
-        "--env-file",
-        str(variables),
-        # Plain output, and no keys that open a browser at an address
-        # without the sign-in key.
-        "--show-interactive-dev-session=false",
-        *persistence(persist_to),
+def sign_in_variables(user: str, key: str, port: int, directory: Path):
+    """The private file with the variables of development sign-in: the user and the key."""
+    return private_variables(
+        {DEVELOPMENT_USER_VARIABLE: user, DEVELOPMENT_KEY_VARIABLE: key}, port, directory
     )
 
 
@@ -275,40 +289,28 @@ def port_is_free(port: int) -> bool:
     """Whether nothing listens on a port of the loopback address."""
     with socket.socket() as probe:
         probe.settimeout(1.0)
-        return probe.connect_ex(("127.0.0.1", port)) != 0
+        return probe.connect_ex((LOOPBACK, port)) != 0
 
 
-def answers(port: int) -> bool:
-    """Whether the server on a port answers a request."""
-    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
-    try:
-        connection.request("HEAD", "/", headers={"Host": f"localhost:{port}"})
-        connection.getresponse().read()
-        return True
-    except (OSError, http.client.HTTPException):
-        return False
-    finally:
-        connection.close()
-
-
-def wait_until_ready(process: subprocess.Popen, port: int, timeout: float) -> bool:
-    """Wait until the server a process started answers, or the process ends."""
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        if process.poll() is not None:
-            return False
-        if answers(port):
-            return True
-        time.sleep(0.3)
-    return False
+# What asks the tool to stop: Ctrl+C, a request to end from another program,
+# and a terminal that closes.
+STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 
 
 def _interrupt(_signal_number, _frame) -> None:
+    # One request to stop is enough. A second one must not interrupt the
+    # stop itself: it would leave a server with a valid key behind.
+    for signal_number in STOP_SIGNALS:
+        signal.signal(signal_number, signal.SIG_IGN)
     raise KeyboardInterrupt
 
 
-def serve(name: str, port: int) -> int:
-    """Serve the built Worker until interrupted, and stop it then."""
+def serve(name: str, port: int, state: Path | None = None) -> int:
+    """Serve the built Worker until interrupted, and stop it then.
+
+    `state` is where the local database is kept. `None`: where the runtime
+    keeps it by default, which is what the commands of this tool use.
+    """
     if not WASM.is_file():
         raise SystemExit("dev: the Worker is not built. Run: python3 -B tools/dev.py build")
     user = persona(name)
@@ -318,39 +320,63 @@ def serve(name: str, port: int) -> int:
             "or choose another port with --port."
         )
     key = new_key()
-    # A request to end, from a terminal that closes or from another program,
-    # stops the server like Ctrl+C does.
-    for signal_number in (signal.SIGTERM, signal.SIGHUP):
+    # Every request to stop does what Ctrl+C does: it stops the server.
+    for signal_number in STOP_SIGNALS:
         signal.signal(signal_number, _interrupt)
-    with sign_in_variables(user, key, port, SIGN_IN_DIRECTORY) as variables:
-        process = common.start_session(serve_command(port, variables))
-        try:
-            if wait_until_ready(process, port, READY_TIMEOUT_S):
-                print(
-                    "\n"
-                    "dev: Bevaring is running in the environment 'local', on this machine only.\n"
-                    f"dev: Open this link to sign in as the demonstration user {name!r}:\n"
-                    "\n"
-                    f"    {sign_in_link(port, key)}\n"
-                    "\n"
-                    "dev: The link works until this server stops. Stop it with Ctrl+C.\n",
-                    flush=True,
-                )
-            elif process.poll() is None:
-                # Without an answer there is nothing to sign in to. Say so
-                # instead of waiting without a word.
-                print(
-                    f"dev: the server did not answer within {READY_TIMEOUT_S:.0f} s; stopping it. "
-                    "Its output above says what it was doing.",
-                    file=sys.stderr,
-                    flush=True,
-                )
-                return 1
-            return process.wait()
-        except KeyboardInterrupt:
-            return 0
-        finally:
-            common.stop_session(process)
+    server: common.Server | None = None
+    written: Path | None = None
+    try:
+        # The file with the key exists while the server starts, and no
+        # longer: the server reads it once.
+        with sign_in_variables(user, key, port, SIGN_IN_DIRECTORY) as variables:
+            written = variables
+            server = common.Server(common.serve_command(port, variables, state))
+            start = server.wait_until_ready(READY_TIMEOUT_S)
+        if start is common.Start.READY:
+            # The link is printed for the server that this tool started and
+            # that says it is ready, and for no other program on the port.
+            print(
+                "\n"
+                "dev: Bevaring is running in the environment 'local', on this machine only.\n"
+                f"dev: Open this link to sign in as the demonstration user {name!r}:\n"
+                "\n"
+                f"    {sign_in_link(port, key)}\n"
+                "\n"
+                "dev: The link works until this server stops. Stop it with Ctrl+C.\n",
+                flush=True,
+            )
+            return server.process.wait()
+        # Without a ready server there is nothing to sign in to. Say so
+        # instead of waiting without a word.
+        if start is common.Start.ENDED:
+            print(
+                "dev: the server ended before it was ready. Its output above says why.",
+                file=sys.stderr,
+                flush=True,
+            )
+            # The status of the server when it is one that a shell can show;
+            # a server that was ended by a signal has none.
+            status = server.process.poll()
+            return status if status is not None and status > 0 else 1
+        print(
+            f"dev: the server was not ready within {READY_TIMEOUT_S:.0f} s; stopping it. "
+            "Its output above says what it was doing.",
+            file=sys.stderr,
+            flush=True,
+        )
+        return 1
+    except KeyboardInterrupt:
+        return 0
+    finally:
+        # Also when the server ended by itself: nothing interrupts the stop.
+        for signal_number in STOP_SIGNALS:
+            signal.signal(signal_number, signal.SIG_IGN)
+        if server is not None:
+            server.stop()
+        # The request to stop may have arrived just when the file was to
+        # be removed.
+        if written is not None:
+            written.unlink(missing_ok=True)
 
 
 def reset() -> None:
@@ -420,7 +446,7 @@ def main() -> int:
     except ToolError as error:
         print(f"dev: {error}", file=sys.stderr)
         return 2
-    except common.subprocess.CalledProcessError as error:
+    except subprocess.CalledProcessError as error:
         print(f"dev: a step failed with status {error.returncode}", file=sys.stderr)
         return error.returncode or 1
     return 0

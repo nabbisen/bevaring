@@ -52,23 +52,31 @@ and `package-lock.json`.
   `test`, `docs`, `deny`, `wasm` and `e2e`, run identically in continuous
   integration.
 - **Documentation**: the book under `docs/`, with the concept, the
-  requirements, the design, twelve decision records, and guides.
+  requirements, the design, thirteen decision records, and guides.
 
 ### Security
 
 - No page is served without a signed-in person, and a request without
   one cannot find out which pages exist. The stylesheet and the icon are
   public files.
-- Development sign-in needs the local environment, a loopback host and
-  the key of the running server, all three. A page of another website
-  that is open in the same browser cannot read the demonstration.
+- Development sign-in needs all of these: the local environment, a
+  development user and a key in the configuration of the run, a loopback
+  host, and that key in the request. A page of another website that is
+  open in the same browser cannot read the demonstration.
 - An organization, an account or a record outside one's membership or
   scope is answered like one that does not exist.
-- Every response carries a content security policy that allows no script,
-  and is never stored by a cache. This includes the answer to a request
-  that cannot be read.
-- Log records contain no content of a request.
-- The local runtime is started without its own explorer of local data.
+- Every page of the application carries a content security policy that
+  allows no script, and is never stored by a cache. This includes the
+  answer to a request that cannot be read, and every answer of a server
+  whose configuration cannot be used. The stylesheet and the icon are
+  public files, which a browser may keep for five minutes.
+- Log records contain no content of a request, and the key of development
+  sign-in is written to no log and passed in no argument of a process.
+- The local server listens on the loopback address `127.0.0.1` only. It
+  is started without the runtime's debugger, its explorer of local data
+  and its own log file, takes no setting from the shell it is started
+  from, makes no request to another machine, and ends with the tool that
+  started it.
 - The built module names no directory of the machine that built it.
 
 ### Known limits
@@ -79,8 +87,20 @@ and `package-lock.json`.
   imported yet.
 - Every time is shown in UTC.
 - Development sign-in protects against pages of other websites. It does
-  not separate the programs of one machine: a browser sends the sign-in
-  cookie to every server on `localhost`.
+  not separate the servers, the programs or the users of one machine: a
+  browser sends the sign-in cookie, and with it the key, to every server
+  on `127.0.0.1` that it visits. A local database holds fictional data
+  only.
+- On a developer's machine the platform's runtime answers a few addresses
+  of its own by itself, without the headers of a page. None of them gives
+  anything of an organization.
+- The local server serves what was built when it started. It does not
+  load a change by itself: after a build it is started again.
+- If the tool that started the local server and the server's own main
+  process are both ended by force, the runtime below them goes on
+  serving until it is ended by hand.
+- The pages were measured and looked at in one browser engine, Chromium.
+  No gate renders them, and other browsers have not been tried.
 - Built and tested on Linux only: on a developer's machine and on the
   runner of continuous integration. Other systems have not been tried.
 - Not proven yet: everything that needs a hosted environment, and use

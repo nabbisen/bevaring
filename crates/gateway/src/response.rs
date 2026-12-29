@@ -5,6 +5,7 @@ use http::{Response, StatusCode};
 
 use crate::config::Environment;
 use crate::locale::{self, LocaleDecision};
+use crate::secret::Secret;
 
 #[cfg(test)]
 mod tests;
@@ -65,8 +66,8 @@ pub struct Reply {
     pub head_only: bool,
     /// Where a redirect leads: an address of this site.
     pub location: Option<String>,
-    /// The `Set-Cookie` value that signs the browser in.
-    pub sign_in_cookie: Option<String>,
+    /// The `Set-Cookie` value that signs the browser in. It holds the key.
+    pub sign_in_cookie: Option<Secret<String>>,
 }
 
 /// Builds the response.
@@ -115,8 +116,8 @@ pub fn build(reply: Reply, environment: Option<Environment>) -> Response<String>
     {
         headers.append(header::SET_COOKIE, value);
     }
-    if let Some(cookie) = reply.sign_in_cookie.as_deref()
-        && let Ok(mut value) = HeaderValue::from_str(cookie)
+    if let Some(cookie) = reply.sign_in_cookie.as_ref()
+        && let Ok(mut value) = HeaderValue::from_str(cookie.expose())
     {
         // The cookie holds a key. A log or an error message that prints
         // the headers of a response must not show it.

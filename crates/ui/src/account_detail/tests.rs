@@ -128,7 +128,7 @@ fn a_raised_signal_says_what_was_observed_how_and_from_what() {
         "{text}"
     );
     assert!(
-        text.contains("Rule support.unresolved_high_priority_increase, version 1"),
+        text.contains("Rule support.unresolved_high_priority_increase (version 1)"),
         "{text}"
     );
     // What it does not say.

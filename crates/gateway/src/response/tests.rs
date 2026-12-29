@@ -76,7 +76,9 @@ fn a_redirect_names_its_address_and_sign_in_sets_its_cookie() {
         "bevaring_dev_key=0123456789abcdef0123456789abcdef; Path=/; SameSite=Lax; HttpOnly";
     let mut signed_in = reply(StatusCode::SEE_OTHER, Locale::Ja, true);
     signed_in.location = Some("/".to_owned());
-    signed_in.sign_in_cookie = Some(cookie.to_owned());
+    signed_in.sign_in_cookie = Some(Secret::new(cookie.to_owned()));
+    // What a response is built from holds the key, and does not print it.
+    assert!(!format!("{signed_in:?}").contains("0123456789abcdef"));
     let response = build(signed_in, Some(Environment::Local));
     assert_eq!(response.status(), StatusCode::SEE_OTHER);
     assert_eq!(header(&response, "location"), Some("/"));

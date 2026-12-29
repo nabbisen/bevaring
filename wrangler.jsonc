@@ -12,6 +12,10 @@
   // Built by `python3 -B tools/dev.py build` with the pinned worker-build.
   "main": "crates/gateway/build/index.js",
   "compatibility_date": "2026-12-01",
+  // This configuration is for a developer's machine. Should somebody
+  // deploy it all the same, the Worker gets no public address.
+  "workers_dev": false,
+  "preview_urls": false,
   // Static files are served without running the Worker.
   "assets": {
     "directory": "public"

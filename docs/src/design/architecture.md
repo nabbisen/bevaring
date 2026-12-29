@@ -252,6 +252,38 @@ that is specific to Cloudflare is in two crates. This keeps the domain
 testable and keeps other hosting options possible, without promising a
 portability that nobody has tested.
 
+**Bevaring runs on one platform, and that is a decision with a price.**
+Self-hosting is not offered ([NG-12](../product/goals.md)), and whether
+that stays so is an open decision of the project owner
+([DEC-20](../requirements/open-decisions.md)).
+
+What the one platform costs:
+
+- **Where data is stored is the platform's to offer.** The database has
+  no location restricted to Japan
+  ([DEC-04](../requirements/open-decisions.md)). A customer who requires
+  that, or operation on their own systems, cannot be served by a setting.
+- **One supplier.** Its outage is ours. Its limits, its prices and the
+  pace of its tools are not ours to decide.
+- **Leaving gets dearer with every platform service that is used**:
+  queues and object storage from milestone 0.2.0 on.
+- **Nobody can run this public repository in production without an
+  account at that supplier.** Local development needs none.
+
+What keeps the decision open:
+
+- The platform is reached through the ports of `backend`, and only two
+  crates may depend on the platform's library; a gate holds that
+  ([ADR 0009](../adr/0009-workspace-layout.md)). A new platform service
+  therefore enters behind a port, like the database did.
+- The request pipeline is written against plain HTTP types. Another host
+  would need adapters for the ports and an entry point that calls the
+  same pipeline.
+- The data is in SQLite's format and its dialect.
+
+What is not proven: no second platform has been built or tried. Until one
+is, "possible" is a judgment about the structure, and not a tested fact.
+
 ## What is deliberately absent
 
 - No client-side application, no hydration, no WebAssembly in the browser.

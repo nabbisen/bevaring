@@ -44,7 +44,9 @@ and the end-to-end gate is the proof that the upgrade works.
 
 **Tools.** Development tools are Python 3 programs that use the standard
 library only (`tools/`). Node.js is needed only to run Wrangler and the
-local Workers runtime. Neither is part of the product.
+local Workers runtime. Neither is part of the product. One tool is a
+Node.js script, for the reason given in
+[ADR 0013](0013-local-server-through-the-runtimes-interface.md).
 
 **Release profile.** `opt-level = "z"`, link-time optimization, one
 codegen unit, `panic = "abort"`, and no `strip` (it removes a section that

@@ -17,9 +17,10 @@ use crate::auth::{self, Authentication, authenticate};
 use crate::config::{Config, ConfigError, Environment};
 use crate::locale::{self, LocaleDecision};
 use crate::log::Record;
-use crate::request::PageRequest;
+use crate::request::{PageRequest, UnreadableRequest};
 use crate::response::{self, Reply};
 use crate::route::{Route, UNMATCHED};
+use crate::secret::Secret;
 
 #[cfg(test)]
 mod tests;
@@ -43,7 +44,7 @@ struct Outcome {
     /// Where the response sends the person on.
     redirect: Option<Href>,
     /// The `Set-Cookie` value that signs the browser in.
-    sign_in_cookie: Option<String>,
+    sign_in_cookie: Option<Secret<String>>,
 }
 
 impl Outcome {
@@ -61,7 +62,7 @@ impl Outcome {
 
     /// The answer to a request that presented the key of development
     /// sign-in: the cookie, and the way to the start page.
-    fn signed_in(frame: &Frame<'_>, sign_in_cookie: String) -> Self {
+    fn signed_in(frame: &Frame<'_>, sign_in_cookie: Secret<String>) -> Self {
         let next = links::home();
         Self {
             // The answer is at another address, to be fetched with GET.
@@ -168,6 +169,19 @@ impl Asked {
             locale: locale::decide(request),
         }
     }
+
+    /// What is known of a request that could not be read.
+    fn of_unreadable(request: UnreadableRequest<'_>) -> Self {
+        Self {
+            method: method_name(request.method),
+            head_only: request.method == "HEAD",
+            // The request could not be read, so it chose no language.
+            locale: LocaleDecision {
+                locale: Locale::DEFAULT,
+                remember: false,
+            },
+        }
+    }
 }
 
 /// The method of a request as the log names it: one of the two the pages
@@ -245,9 +259,19 @@ where
 
 /// Answers a request when the configuration cannot be used: nothing is
 /// served, and the reason goes to the log.
+///
+/// This is the answer to every request of such a Worker, also to one that
+/// could not be read: `request` is the request as far as it could be.
 #[must_use]
-pub fn misconfigured(request: &PageRequest<'_>, reference: &str, error: &ConfigError) -> Handled {
-    let asked = Asked::of(request);
+pub fn misconfigured(
+    request: Result<&PageRequest<'_>, UnreadableRequest<'_>>,
+    reference: &str,
+    error: &ConfigError,
+) -> Handled {
+    let asked = match request {
+        Ok(request) => Asked::of(request),
+        Err(unreadable) => Asked::of_unreadable(unreadable),
+    };
     let mut outcome = Outcome::failed(
         &anonymous(asked.locale.locale),
         ErrorKind::Internal,
@@ -260,28 +284,25 @@ pub fn misconfigured(request: &PageRequest<'_>, reference: &str, error: &ConfigE
     respond(outcome, asked, reference, None)
 }
 
-/// Answers a request that could not be read: its address or one of its
-/// header fields is not what HTTP allows.
+/// Answers a request that could not be read, in a Worker whose
+/// configuration can be used: a request of a Worker whose configuration
+/// cannot is answered by [`misconfigured`].
 ///
 /// Nothing of the request is used except its method, as the runtime names
-/// it. `environment` is `None` when the configuration could not be read.
+/// it.
 #[must_use]
-pub fn malformed(method: &str, reference: &str, environment: Option<Environment>) -> Handled {
-    let asked = Asked {
-        method: method_name(method),
-        head_only: method == "HEAD",
-        // The request could not be read, so it chose no language.
-        locale: LocaleDecision {
-            locale: Locale::DEFAULT,
-            remember: false,
-        },
-    };
+pub fn malformed(
+    request: UnreadableRequest<'_>,
+    reference: &str,
+    environment: Environment,
+) -> Handled {
+    let asked = Asked::of_unreadable(request);
     let outcome = Outcome::refused(
         &anonymous(asked.locale.locale),
         ErrorKind::BadRequest,
         UNMATCHED,
     );
-    respond(outcome, asked, reference, environment)
+    respond(outcome, asked, reference, Some(environment))
 }
 
 /// What a person who is not signed in is told to do.

@@ -100,6 +100,7 @@ The numbers refer to the
 | Does a target customer require storage in Japan only? | DEC-04 | Any hosted environment holds customer data |
 | Retention periods and the rules for export and deletion | DEC-07 | 0.5.0 |
 | Performance, availability and recovery targets | DEC-09 | 0.5.0 |
+| Does Bevaring stay on one platform, or is a second platform or self-hosting needed? | DEC-20, DEC-10 | A customer or a design partner requires it; at the latest 0.5.0, when the placement of tenant data is decided again |
 
 ## How the milestones relate to the phases of the project plan
 
@@ -150,7 +151,7 @@ assessment and action; real sign-in; a hosted environment; AI.
 | 4 | Missing and stale data are shown as such, never as "no signal" | Met: domain, page and end-to-end tests; a result changes only when its data changes |
 | 5 | Every gate passes locally and in continuous integration | Met: locally, and in continuous integration for the first commit of the milestone (2026-12-29). The badge of the [README](./README.md) shows the state of the trunk. |
 | 6 | The documentation lets a new developer build, run, test and extend the product | Met: [development guide](./docs/src/project/development.md) |
-| 7 | The foundation has been read independently of its author, and what was found is fixed | Met: an automated second reading before the first publication; its findings and their fixes are Run 3 of the [validation record](./docs/src/design/validation.md). It is not a review by a person, and it does not replace the independent security review before the pilot. |
+| 7 | The foundation has been read independently of its author, and what was found is fixed | Met: an automated second reading before the first publication (Run 3 of the [validation record](./docs/src/design/validation.md)), and an automated security audit before the release (Run 6). Each lists its findings with what was done. Neither is a review by a person, and neither replaces the independent security review that is due before the pilot. |
 | 8 | The owner has reviewed the foundation | **Open** |
 
 ---
@@ -201,10 +202,12 @@ assessment and action; real sign-in; AI.
 6. The import and the correction workflow can be completed with a
    keyboard only, in both languages.
 
-**Amendments, proposed on 2026-12-29 after the authorization.** They
-await the owner's confirmation. The first three make requirements of the
-baseline observable in the milestone that first needs them. The fourth
-is new. The fifth places what the owner decided on the same day.
+**Amendments, proposed on 2026-12-29 and 2026-12-30 after the
+authorization.** They await the owner's confirmation. The first three
+make requirements of the baseline observable in the milestone that first
+needs them. The fourth is new. The fifth places what the owner decided
+on 2026-12-29. The sixth comes from the first look at the pages in a
+browser.
 
 7. *Proposed.* A request that changes something is refused when it
    carries no session of a signed-in person, when it comes from another
@@ -228,6 +231,15 @@ is new. The fifth places what the owner decided on the same day.
     The workflow that publishes is held to the same rules as the one
     that tests: its actions are pinned, and it has no permission beyond
     publishing.
+12. *Proposed.* A gate lays out every page in a browser, in both
+    languages and at the widths of the
+    [interface design](./docs/src/design/ui.md#narrow-windows-and-large-text),
+    and fails when a page scrolls sideways or breaks a word. Until it
+    exists, the pages are measured by hand before each release; the
+    first such look found defects that no test had seen
+    ([validation record](./docs/src/design/validation.md), Run 5). The
+    gate needs a browser where the gates run, which is a new
+    dependency of continuous integration.
 
 ---
 
@@ -377,7 +389,7 @@ when it is proposed. Three things wait for the owner now:
    release of the foundation after the owner's review. The architect
    prepares the release and reports its readiness. The tag is made on
    the commit the owner authorizes.
-2. **The amendments to milestone 0.2.0**, exit criteria 7 to 11 in its
+2. **The amendments to milestone 0.2.0**, exit criteria 7 to 12 in its
    section: to confirm them, change them or strike them.
 3. **A measurement on the real platform before 0.4.0.** With workflow
    first, two milestones are designed on platform behaviour that only a
@@ -397,3 +409,4 @@ named there.
 | 2026-12-29 | First proposal, with milestone 0.1.0 built | Proposal; not yet authorized |
 | 2026-12-29 | The order of the milestones is decided: workflow first (DEC-18). Milestone 0.2.0 is authorized. The release of 0.1.0 is agreed, after review. One shared database is accepted for the milestones before the pilot (DEC-03). The documentation is published as a site from 0.2.0 on. | The project owner |
 | 2026-12-29 | The decisions were checked against the project's rules, and what they need was written into the milestones. 0.2.0, which is authorized: exit criteria 7 to 11 as proposed amendments (the controls of requests that change something, the limits of an import, the notice of an environment without real sign-in, the documentation site). The proposed milestones: 0.4.0 holds no real customer data; 0.5.0 decides the placement of tenant data again, with its evidence; quotas per tenant after the pilot. | Proposed by the architect. Not authorized yet. |
+| 2026-12-30 | Before the release of 0.1.0, the foundation was audited for security and its pages were looked at in a browser; what was found is corrected and recorded as Runs 5 and 6 of the validation record. 0.2.0: exit criterion 12 as a proposed amendment (a gate that lays the pages out). The owner raised whether Bevaring should run on a second platform or be self-hosted; it is recorded as DEC-20, with the point at which it has to be decided. | The corrections are the architect's. The amendment is proposed and not authorized yet. |

@@ -46,7 +46,9 @@ roadmap ──► RFC ──► handoffs ──► implementation ──► revi
    commit the request names, and records the outcome. Continuous
    integration must have passed on that commit.
 6. **Release.** When the exit criteria of the milestone are met, the
-   architect prepares the release and the owner authorizes it.
+   architect prepares the release and the owner authorizes it. The
+   section [Before a release](#before-a-release) says what preparing
+   includes.
 
 This page describes what is handed over, by whom, and what it must
 contain. It does not say how the members of the team share the repository
@@ -59,6 +61,33 @@ The lifecycle of an RFC, and the folders that express it, are defined by
 [RFC 000](https://github.com/nabbisen/bevaring/blob/main/rfcs/done/000-rfc-lifecycle-policy.md).
 The index of all RFCs is
 [rfcs/README.md](https://github.com/nabbisen/bevaring/blob/main/rfcs/README.md).
+
+## Before a release
+
+Passing gates are necessary and not enough. On the state that is to be
+released, the architect also sees to this, and records each result:
+
+1. **A security audit**, by a reader who did not write what is audited.
+   Every finding is reproduced before it is fixed, every fix is held by
+   a check, and the findings with what was done about them are a run of
+   the [validation record](../design/validation.md). When the release
+   brings a new flow of data, a new integration or a change of sign-in
+   or authorization, the threat model of the
+   [security design](../design/security.md) is brought up to date.
+2. **A look at the pages in a browser**, in both languages, in a narrow
+   window and at the size of a desk, until a gate does that. The result
+   is a run of the validation record as well.
+3. **Every document read against what is built.** A page says "built"
+   only for what is built.
+4. **A report of readiness for the owner.** It names the version and the
+   commit; what is in the release and what is not; which gates and
+   checks ran on that commit, where, and with what result; the supported
+   environments; what is known to be wrong; what a migration means for
+   existing data; how to go back; and the architect's recommendation.
+
+The owner authorizes one named commit. The release commit and the tag
+follow [ADR 0010](../adr/0010-versioning-and-releases.md): every gate
+passes on the commit that is tagged.
 
 ## A handoff is ready when
 
@@ -153,7 +182,7 @@ handoffs.
 | Changing a requirement | A change of the requirements baseline first, with its reason; the owner for anything marked Baseline |
 | Changing an accepted decision | A new decision record that supersedes the old one |
 | Closing an open decision | The person named in the register, recorded with date and evidence |
-| Releasing | The exit criteria, passing gates on the commit to be tagged, and the owner's authorization |
+| Releasing | The exit criteria, what [Before a release](#before-a-release) asks, passing gates on the commit to be tagged, and the owner's authorization of that commit |
 
 ## Where each kind of statement lives
 

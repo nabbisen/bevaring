@@ -9,7 +9,7 @@ they compile and start nothing, and use only the standard library.
 
 from __future__ import annotations
 
-from . import book, capabilities, contrast, dependencies, hygiene, layout, links, rfcs, sql, versions, workflows
+from . import book, capabilities, contrast, dependencies, hygiene, layout, links, printing, rfcs, sql, versions, workflows
 
 # Name -> module, in the order they are reported.
 ALL = {
@@ -17,6 +17,7 @@ ALL = {
     "dependencies": dependencies,
     "capabilities": capabilities,
     "sql": sql,
+    "printing": printing,
     "versions": versions,
     "workflows": workflows,
     "hygiene": hygiene,

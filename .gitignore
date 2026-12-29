@@ -8,8 +8,15 @@ debug/
 # Worker build output and local Wrangler state
 crates/gateway/build/
 .wrangler/
+
+# Files that hold secrets by convention. The project's tools write none
+# of them and need none of them. The runtime's tools read them: started
+# by hand, and `.env` also when the project's tools run the runtime's
+# command line tool to prepare the local database.
 .dev.vars
 .dev.vars.*
+.env
+.env.*
 
 # Node (Wrangler is the only Node dependency; the lock file is committed)
 node_modules/

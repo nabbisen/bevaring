@@ -7,6 +7,7 @@ use http::request::Parts;
 
 use crate::auth::{SIGN_IN_KEY_PARAMETER, development_key_cookie};
 use crate::locale::LOCALE_COOKIE;
+use crate::secret::Secret;
 
 #[cfg(test)]
 mod tests;
@@ -31,10 +32,21 @@ pub struct PageRequest<'a> {
     /// The languages the browser prefers.
     pub accept_language: Option<&'a str>,
     /// The key a link to development sign-in carries, as it was written.
-    pub sign_in_key: Option<String>,
+    pub sign_in_key: Option<Secret<String>>,
     /// The key the browser holds after development sign-in, as it was
     /// written.
-    pub session_key: Option<&'a str>,
+    pub session_key: Option<Secret<&'a str>>,
+}
+
+/// A request whose head could not be read: its method, its address or one
+/// of its header fields is not what HTTP allows.
+///
+/// Nothing of such a request is used except its method, as the runtime
+/// names it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UnreadableRequest<'a> {
+    /// The method, as the runtime names it.
+    pub method: &'a str,
 }
 
 impl<'a> PageRequest<'a> {
@@ -64,7 +76,8 @@ impl<'a> PageRequest<'a> {
                     .map(|(_, value)| value.into_owned())
             })
         };
-        // A browser may send its cookies in several header fields.
+        // A header map may hold several `Cookie` fields. The runtime hands
+        // over one.
         let cookie = |wanted: &str| {
             parts
                 .headers
@@ -80,8 +93,8 @@ impl<'a> PageRequest<'a> {
             locale_query: parameter(LOCALE_PARAMETER),
             locale_cookie: cookie(LOCALE_COOKIE),
             accept_language: header(ACCEPT_LANGUAGE),
-            sign_in_key: parameter(SIGN_IN_KEY_PARAMETER),
-            session_key: cookie(&development_key_cookie(port)),
+            sign_in_key: parameter(SIGN_IN_KEY_PARAMETER).map(Secret::new),
+            session_key: cookie(&development_key_cookie(port)).map(Secret::new),
         }
     }
 }
