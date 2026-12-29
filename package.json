@@ -1,0 +1,9 @@
+{
+  "name": "bevaring",
+  "private": true,
+  "description": "Development tools of Bevaring. The application itself is written in Rust.",
+  "license": "Apache-2.0",
+  "devDependencies": {
+    "wrangler": "4.177.0"
+  }
+}

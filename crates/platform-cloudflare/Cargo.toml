@@ -1,0 +1,27 @@
+[package]
+name = "bevaring-platform-cloudflare"
+description = "The adapters that implement Bevaring's ports on Cloudflare D1, R2 and Queues."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+bevaring-backend.workspace = true
+bevaring-core.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+worker.workspace = true
+
+[dev-dependencies]
+bevaring-backend = { workspace = true, features = ["test-support"] }
+rusqlite.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

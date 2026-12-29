@@ -1,0 +1,6 @@
+# Headers of the static files, which are served without running the Worker.
+# The headers of pages are set by the Worker (crates/gateway/src/response.rs).
+/assets/*
+  X-Content-Type-Options: nosniff
+  Cross-Origin-Resource-Policy: same-origin
+  Cache-Control: public, max-age=300

@@ -1,0 +1,123 @@
+"""What must never be committed to this public repository.
+
+* Nothing from a private working directory, and no path into one.
+* No home directory path, no network or hardware address of a real
+  machine, no e-mail address of a real person, no credential.
+* Dependencies come from the public registries only.
+
+Addresses in examples and tests use the ranges that are reserved for
+documentation (RFC 5737, RFC 3849) and the reserved names `example`,
+`localhost`, `invalid` and `test` (RFC 2606).
+"""
+
+from __future__ import annotations
+
+import ipaddress
+import json
+import re
+import socket
+import tomllib
+
+from .files import ROOT, relative, repository_files, text
+
+# Built from two parts so that this file does not name the directory either.
+PRIVATE_DIRECTORY = ".git-" + "exclude"
+
+HOME_PATH = re.compile(r"(?:/home/|/Users/|[A-Za-z]:\\Users\\)[A-Za-z0-9._-]+")
+IPV4 = re.compile(r"(?<![\w.])(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?![\w.]*\d)")
+MAC = re.compile(r"(?<![0-9A-Fa-f:])(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}(?![0-9A-Fa-f:])")
+EMAIL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._%+-]*@(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}")
+CREDENTIALS = {
+    "a private key": re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
+    "a GitHub token": re.compile(r"\bgh[pousr]_[A-Za-z0-9]{36,}\b"),
+    "an AWS access key": re.compile(r"\bAKIA[0-9A-Z]{16}\b"),
+    "a Slack token": re.compile(r"\bxox[abprs]-[A-Za-z0-9-]{10,}\b"),
+}
+SECRET_FILES = re.compile(r"(^|/)(\.env(\..*)?|\.dev\.vars(\..*)?|credentials\.json|id_(rsa|ed25519))$")
+
+DOCUMENTATION_NETWORKS = [
+    ipaddress.ip_network(network)
+    for network in ("127.0.0.0/8", "0.0.0.0/32", "192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24")
+]
+RESERVED_DOMAINS = ("example", "invalid", "test", "localhost", "example.com", "example.org", "example.net")
+
+# Machine names that say nothing about a machine.
+GENERIC_HOSTS = {"localhost", "localdomain", "runner", "ubuntu", "debian", "fedora", "archlinux", "desktop", "laptop"}
+
+CRATES_IO = "registry+https://github.com/rust-lang/crates.io-index"
+NPM = "https://registry.npmjs.org/"
+
+
+def is_documentation_address(candidate: str) -> bool:
+    try:
+        address = ipaddress.ip_address(candidate)
+    except ValueError:
+        # Not an address at all, for example a version number.
+        return True
+    return any(address in network for network in DOCUMENTATION_NETWORKS)
+
+
+def is_reserved_mailbox(address: str) -> bool:
+    domain = address.rsplit("@", 1)[1].lower()
+    return any(domain == reserved or domain.endswith("." + reserved) for reserved in RESERVED_DOMAINS)
+
+
+def lock_sources() -> list[str]:
+    findings = []
+    with open(ROOT / "Cargo.lock", "rb") as handle:
+        for package in tomllib.load(handle)["package"]:
+            source = package.get("source")
+            if source is not None and source != CRATES_IO:
+                findings.append(f"Cargo.lock: {package['name']} comes from {source}")
+    lock = json.loads((ROOT / "package-lock.json").read_text(encoding="utf-8"))
+    for name, package in lock["packages"].items():
+        resolved = package.get("resolved")
+        if resolved is not None and not resolved.startswith(NPM):
+            findings.append(f"package-lock.json: {name} comes from {resolved}")
+    return findings
+
+
+def in_private_directory(name: str) -> bool:
+    """Whether a file, named from the repository root, lies in a private working directory."""
+    return PRIVATE_DIRECTORY in name.split("/")
+
+
+def check() -> list[str]:
+    findings = []
+    host = socket.gethostname().split(".")[0].lower()
+    host_pattern = (
+        re.compile(rf"(?<![A-Za-z0-9-]){re.escape(host)}(?![A-Za-z0-9-])", re.IGNORECASE)
+        if len(host) >= 5 and host not in GENERIC_HOSTS
+        else None
+    )
+    for path in repository_files():
+        name = relative(path)
+        if in_private_directory(name):
+            findings.append(f"{name}: a file of a private working directory")
+            continue
+        if SECRET_FILES.search(name):
+            findings.append(f"{name}: a file that holds secrets by convention")
+        content = text(path)
+        if content is None:
+            continue
+        for number, line in enumerate(content.split("\n"), start=1):
+            where = f"{name}:{number}"
+            if PRIVATE_DIRECTORY + "/" in line:
+                findings.append(f"{where}: a path into a private working directory")
+            if HOME_PATH.search(line):
+                findings.append(f"{where}: a home directory path")
+            for match in IPV4.finditer(line):
+                if not is_documentation_address(match.group(0)):
+                    findings.append(f"{where}: the address {match.group(0)} is not from a documentation range")
+            if MAC.search(line):
+                findings.append(f"{where}: a hardware address")
+            for match in EMAIL.finditer(line):
+                if not is_reserved_mailbox(match.group(0)):
+                    findings.append(f"{where}: an e-mail address outside the reserved example domains")
+            for what, pattern in CREDENTIALS.items():
+                if pattern.search(line):
+                    findings.append(f"{where}: {what}")
+            if host_pattern is not None and host_pattern.search(line):
+                findings.append(f"{where}: the name of this machine")
+    findings.extend(lock_sources())
+    return findings

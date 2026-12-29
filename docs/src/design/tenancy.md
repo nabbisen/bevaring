@@ -1,0 +1,141 @@
+# Tenancy
+
+A **tenant** is one customer organization of Bevaring. Tenant isolation is
+the first invariant of the system ([SEC-TEN](../requirements/security.md)).
+This page describes how it is made structural, so that it does not depend
+on every developer remembering it on every line.
+
+## The model
+
+- A **user** is a person's identity in Bevaring. It is global: one person
+  may belong to more than one tenant.
+- A **membership** joins a user to a tenant. It carries the role, the
+  account scope and the state. All access to a tenant goes through an
+  active membership.
+- Everything else — accounts, evidence, signals, actions, audit events —
+  belongs to exactly one tenant.
+
+The tenant directory (tenants, users, memberships) is the **control
+plane**. The records of a tenant are the **data plane**. The two are
+separate in the code from the first day, although they share one database
+for now ([ADR 0006](../adr/0006-tenant-data-placement.md)).
+
+## Layer 1 — the type system
+
+A tenant's data can be reached only with a `TenantScope`.
+
+```text
+request ──► Principal            who is asking (from authentication)
+        ──► tenant selector      which tenant the URL names (untrusted)
+
+Principal::scope_for(selector) ──► TenantScope   only for an active membership
+                               ──► refusal       otherwise
+
+TenantScope { tenant, user, role, account scope }
+   ├─ require(permission)        the use case states what it needs
+   └─ passed to every port       a repository cannot be called without one
+```
+
+- `TenantScope` has no public constructor. The only way to obtain one is
+  to ask a `Principal` for the scope of a tenant in which it has an active
+  membership.
+- Every port of the data plane takes a `&TenantScope`. A use case cannot
+  pass a tenant identifier it read from a request, because no port accepts
+  a bare identifier.
+- A background job has no principal. It obtains a `TenantScope` for a
+  service identity from the directory, by the tenant recorded in trusted
+  job metadata, and with the permissions of that service identity only
+  ([SEC-AUTHZ-03](../requirements/security.md)).
+
+## Layer 2 — the schema
+
+Every table of the data plane follows these rules. A gate checks them
+against the migration files.
+
+1. The first column of the primary key is `tenant_id`.
+2. Every foreign key between two tenant tables is **composite** and
+   includes `tenant_id`. A row cannot reference a row of another tenant;
+   the database refuses it. This was observed on D1
+   ([validation record](./validation.md), claim 7).
+3. Every unique constraint and every index starts with `tenant_id`.
+4. Tables are `STRICT`, so a column keeps its declared type.
+5. A data-plane statement never joins a directory table, and a directory
+   statement never joins a data-plane table. The two planes may be moved
+   apart without rewriting a query.
+
+## Layer 3 — the statement catalogue
+
+All SQL lives in one catalogue of named statements in
+`bevaring-platform-cloudflare`. Nothing else in the workspace contains
+SQL.
+
+- Every data-plane statement binds the tenant as parameter `?1` and
+  restricts every table it touches by it. A gate parses the catalogue and
+  fails when a statement does not.
+- The same statements run in two places: on D1 inside the Worker, and on
+  SQLite in native tests, against the same migration files. The native
+  tests fill **two tenants** and prove, for every statement, that the
+  result for one tenant never contains a row of the other and that a write
+  for one tenant never changes the other.
+- A new statement without its isolation test fails review; the test
+  harness lists the statements that have none.
+
+## Layer 4 — everything that is not the database
+
+| Surface | Rule |
+|---|---|
+| Object storage | Keys start with the tenant, as a convention. The server derives the key from the `TenantScope`; a key from a request is never used. A prefix is not an authorization boundary. |
+| Queue messages | The envelope carries the tenant. The consumer re-establishes the scope from the directory and refuses a message whose tenant is unknown or inactive. |
+| Caches | Not used yet. Keys will carry the tenant. |
+| Logs and metrics | The tenant identifier appears only where it is safe; content never does. |
+| Exports and signed URLs | Produced only by a use case that holds a `TenantScope`; short-lived. |
+| AI retrieval | Not used yet. Retrieval will run through the same ports, and so through the same scope. |
+
+## Layer 5 — adversarial tests
+
+Isolation has tests of its own, beyond the ordinary tests of each role
+([SEC-TEN-09](../requirements/security.md)):
+
+- **Statement level** — the two-tenant tests of the catalogue, above.
+- **Use-case level** — a principal of tenant A asks for a record of tenant
+  B by its identifier and receives "not found", indistinguishable from a
+  record that does not exist.
+- **Request level** — the end-to-end suite repeats this through HTTP: path
+  identifiers, query parameters and, later, form bodies, pagination
+  cursors, object keys and job metadata.
+
+A cross-tenant result in any of them blocks a release.
+
+## Addresses
+
+A tenant is addressed by a short, stable **slug** in the path:
+`/t/{tenant}/…`. The slug is a public selector; knowing it grants nothing.
+A request for a tenant the principal has no membership in, and a request
+for a tenant that does not exist, receive the same "not found": the same
+status, the same headers and the same page. The page repeats one thing
+of the request, the address it named, in the links that change the
+language. Nothing on it depends on whether the tenant exists.
+
+Tenant-specific host names may be added later for customers that want
+them. The path form stays valid.
+
+## Account scope inside a tenant
+
+Tenant isolation separates organizations. Inside one organization, the
+**account scope** of a membership separates what a person sees:
+
+| Account scope | Sees |
+|---|---|
+| `all` | Every account of the tenant |
+| `assigned` | The accounts the person owns, and later the accounts shared with them |
+
+The scope is part of the `TenantScope` and is applied in the same
+statements as the tenant key, so a list and a detail view cannot disagree.
+
+## Operators of the platform
+
+The people who run the hosted service are not members of customer tenants
+and have no routine access to tenant content. Exceptional support access
+is time-bound, recorded with a reason, visible to the tenant where agreed,
+and ends by itself ([SEC-AUTHZ-06](../requirements/security.md)). It is
+designed with the first hosted environment.

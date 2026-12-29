@@ -1,0 +1,19 @@
+[book]
+title = "Bevaring"
+description = "Customer touchpoint intelligence and execution for B2B software companies"
+authors = ["nabbisen"]
+language = "en"
+src = "src"
+
+[build]
+build-dir = "book"
+# A page that is listed and does not exist is an error, not an empty page.
+create-missing = false
+
+[output.html]
+git-repository-url = "https://github.com/nabbisen/bevaring"
+
+# Every link between pages must lead somewhere (gate `docs`). Links to
+# other sites are not followed: the gate needs no network.
+[output.linkcheck2]
+follow-web-links = false

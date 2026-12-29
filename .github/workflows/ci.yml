@@ -1,0 +1,66 @@
+# Continuous integration of Bevaring.
+#
+# This workflow decides nothing. It installs the pinned tools and runs the
+# same program a developer runs before pushing: tools/gate.py (ADR 0012).
+# A gate is added, changed or removed there, never here.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# The workflow reads the repository and nothing else. It uses no secret.
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gates:
+    name: Quality gates
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      # Actions are pinned by commit, so that a moved tag cannot change
+      # what runs here. The comment names the release the commit belongs to.
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          # Decided in tools/versions.toml; the policy gate compares.
+          node-version: "26.15.1"
+          cache: npm
+
+      - name: Install the Rust toolchain of rust-toolchain.toml
+        run: |
+          rustup toolchain install
+          rustc --version
+
+      - name: Restore the caches
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            ~/.cache/worker-build
+            .tools
+            target/debug
+            target/release
+            target/wasm32-unknown-unknown
+          key: gates-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'tools/versions.toml') }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            gates-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'tools/versions.toml') }}-
+
+      - name: Install the pinned tools
+        run: python3 -B tools/dev.py setup
+
+      - name: Run every gate
+        run: python3 -B tools/gate.py

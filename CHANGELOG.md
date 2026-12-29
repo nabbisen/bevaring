@@ -1,0 +1,68 @@
+# Changelog
+
+Changes that matter to a person who uses or operates Bevaring. The form
+follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
+versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
+as described in
+[ADR 0010](./docs/src/adr/0010-versioning-and-releases.md). Before 1.0, a
+milestone of the [roadmap](./ROADMAP.md) is a minor version. Tags have no
+prefix.
+
+## [Unreleased]
+
+This will be released as **0.1.0**, "Foundation", when the project owner
+authorizes it. It runs on a developer's machine with fictional
+demonstration data and must not hold real customer data.
+
+### Added
+
+- **Organizations and access.** Organizations (tenants), users,
+  memberships, five roles, three permissions for reading, and an account
+  scope per membership: all accounts, or the assigned ones.
+- **Start page.** The organizations of the signed-in person, with their
+  role in each.
+- **Account list.** The accounts a person may see, with the state of the
+  signal and the open high-priority tickets at the start and at the end
+  of the window. Says when the window ends, and how many tickets are not
+  linked to an account.
+- **Account page.** The signal with its state, a sentence of what was
+  observed, when it was evaluated, how fresh the data is, how the rule
+  decides, every ticket it counted and why, and what it does not tell;
+  then the timeline of touchpoints, grouped by day.
+- **The first signal**, `support.unresolved_high_priority_increase`,
+  version 1: an increase of unresolved high-priority support tickets over
+  the 14 days before support data was last received. It reports "cannot
+  be evaluated" when there is no support data, and marks results on data
+  older than 3 days as possibly out of date. A result changes only when
+  new data arrives, never because time passed.
+- **Japanese and English** for every page. The language follows the
+  `lang` parameter of the address, then a remembered choice, then the
+  browser's preference.
+- **Development sign-in** for the local environment. The local server
+  prints a sign-in link when it starts; the link carries a key that is
+  made for that one run and signs in a demonstration user in the browser
+  that opens it.
+- **Demonstration data**: three fictional organizations that show a
+  raised signal, stale data, and data that never arrived.
+- **Local workflow**: `tools/dev.py` with `setup`, `demo`, `build`,
+  `migrate`, `seed`, `serve` and `reset`.
+- **Quality gates**: `tools/gate.py` with `policy`, `fmt`, `lint`,
+  `test`, `docs`, `deny`, `wasm` and `e2e`, run identically in continuous
+  integration.
+- **Documentation**: the book under `docs/`, with the concept, the
+  requirements, the design, twelve decision records, and guides.
+
+### Security
+
+- Nothing is served without a signed-in person, and such a request cannot
+  find out which addresses exist.
+- Development sign-in needs the local environment, a loopback host and
+  the key of the running server, all three. A page of another website
+  that is open in the same browser cannot read the demonstration.
+- An organization, an account or a record outside one's membership or
+  scope is answered like one that does not exist.
+- Every response carries a content security policy that allows no script,
+  and is never stored by a cache. This includes the answer to a request
+  that cannot be read.
+- Log records contain no content of a request.
+- The local runtime is started without its own explorer of local data.

@@ -1,0 +1,35 @@
+# The versions of the tools Bevaring is built, run and checked with.
+#
+# This file is the one place where a version is decided. Files that must
+# repeat a version (rust-toolchain.toml, Cargo.toml, package.json,
+# wrangler.jsonc, the CI workflow) are compared with it by the policy gate.
+#
+# The four Cloudflare entries are upgraded together, in one change, with the
+# end-to-end gate as the proof. See ADR 0003.
+
+[rust]
+toolchain = "1.101.0"
+
+[cloudflare]
+worker = "0.10.0"
+worker-build = "0.10.0"
+wrangler = "4.177.0"
+compatibility-date = "2026-12-01"
+
+[leptos]
+leptos = "0.8.23"
+
+[node]
+# Runs Wrangler and the local Workers runtime. Not part of the product.
+version = "26.15.1"
+
+[checks]
+cargo-deny = "0.20.2"
+mdbook = "0.5.4"
+mdbook-linkcheck2 = "0.13.0"
+
+[budgets]
+# The compressed size of the Worker's WebAssembly module, in bytes. The
+# platform's limit is 3 MiB on the free plan; the budget keeps a wide margin
+# and makes growth a decision.
+wasm-gzip-bytes = 1_000_000

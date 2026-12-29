@@ -1,0 +1,61 @@
+# Bevaring RFCs
+
+An RFC scopes one piece of work in enough detail that it can be reviewed
+without a second design pass, and no more than that. RFCs are design notes,
+not commitments: the [roadmap](../ROADMAP.md) decides which of them ship and
+in what order.
+
+## How this directory works
+
+The lifecycle follows
+[RFC 000 — RFC lifecycle policy](./done/000-rfc-lifecycle-policy.md), in its
+5-folder variant. The folder an RFC is in is the source of truth for its
+state.
+
+| Folder | State | Meaning |
+|---|---|---|
+| `proposed/` | Proposed | Open for review. Nobody implements it yet; the design may change. |
+| `accepted/` | Accepted | The design review is complete and the approval is recorded in the RFC. This is the only state in which implementation may start. |
+| `done/` | Implemented | The work has shipped in a release. The RFC is a historical record. |
+| `archive/` | Withdrawn or superseded | Kept as evidence that the design was considered. |
+| `handoffs/NNN-slug/` | (none of its own) | Companion documents that tell the development team how to implement an accepted RFC. Their state is the state of their RFC. |
+
+Rules that hold for every RFC:
+
+- The file name is `NNN-slug.md`. Numbers start at 001, increase by one, and
+  are never reused, even when an RFC is withdrawn.
+- The header carries `**Status.**`, `**Tracks.**` and `**Touches.**`.
+- An RFC moves to `accepted/` only when it records who approved it and for
+  which milestone. The project owner approves the roadmap and its
+  milestones; the architect approves the design.
+- An RFC moves to `done/` in the commit that prepares the release that ships
+  it.
+- This index changes in the same commit as any move.
+- RFCs are never deleted.
+
+Templates for a new RFC and for a handoff are in [`templates/`](./templates/).
+
+## Index
+
+The next free number is **002**.
+
+### Accepted
+
+| RFC | Title | Milestone | Implementation |
+|---|---|---|---|
+| [001](./accepted/001-foundation-and-walking-skeleton.md) | Foundation and walking skeleton | 0.1.0 | Built by the architect; see [ADR 0002](../docs/src/adr/0002-architect-builds-the-foundation.md) |
+
+### Proposed
+
+None yet. The roadmap lists the RFCs that are planned for the next
+milestones; each is written when its milestone is next.
+
+### Done
+
+| RFC | Title | Shipped in |
+|---|---|---|
+| [000](./done/000-rfc-lifecycle-policy.md) | RFC lifecycle policy | Adopted at project start |
+
+### Archive
+
+None.

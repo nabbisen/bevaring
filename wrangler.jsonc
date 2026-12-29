@@ -1,0 +1,35 @@
+// The Wrangler configuration of Bevaring.
+//
+// This file describes the LOCAL environment only: the Worker under the
+// local runtime on a developer's machine or in continuous integration.
+// Hosted environments are added with milestone 0.4.0, each with its own
+// resources and secrets, and inherit nothing from here.
+//
+// Nothing in this file is a secret.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "bevaring-local",
+  // Built by `python3 -B tools/dev.py build` with the pinned worker-build.
+  "main": "crates/gateway/build/index.js",
+  "compatibility_date": "2026-12-01",
+  // Static files are served without running the Worker.
+  "assets": {
+    "directory": "public"
+  },
+  "vars": {
+    // Only the environment `local` accepts development sign-in. Its user
+    // and its key are not set here: `python3 -B tools/dev.py serve` makes
+    // a key for each run and hands both to the runtime in a private file.
+    // See docs/src/design/security.md.
+    "BEVARING_ENVIRONMENT": "local"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "bevaring-local",
+      // A placeholder: the local runtime does not use the identifier.
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ]
+}

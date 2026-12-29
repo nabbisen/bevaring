@@ -1,0 +1,21 @@
+[package]
+name = "bevaring-backend"
+description = "The application use cases of Bevaring and the ports they need."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+# In-memory implementations of the ports, for tests of this and other crates.
+test-support = []
+
+[dependencies]
+bevaring-core.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

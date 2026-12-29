@@ -1,0 +1,75 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/core",
+    "crates/backend",
+    "crates/i18n",
+    "crates/ui",
+    "crates/platform-cloudflare",
+    "crates/gateway",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.101"
+license = "Apache-2.0"
+authors = ["nabbisen"]
+repository = "https://github.com/nabbisen/bevaring"
+publish = false
+
+[workspace.dependencies]
+bevaring-core = { path = "crates/core" }
+bevaring-backend = { path = "crates/backend" }
+bevaring-i18n = { path = "crates/i18n" }
+bevaring-ui = { path = "crates/ui" }
+bevaring-platform-cloudflare = { path = "crates/platform-cloudflare" }
+
+# The runtime pair is pinned exactly and upgraded together with
+# `worker-build` and Wrangler (tools/versions.toml). See ADR 0003.
+worker = { version = "=0.10.0", default-features = false, features = ["http", "d1"] }
+leptos = { version = "=0.8.23", default-features = false, features = ["ssr"] }
+
+bytes = "1.12"
+form_urlencoded = "1.2"
+http = "1.6"
+http-body-util = "0.1.5"
+serde = { version = "1.0.230", features = ["derive"] }
+thiserror = "2.0"
+time = { version = "0.3.55", default-features = false, features = ["std", "formatting", "parsing"] }
+uuid = { version = "1.30", default-features = false, features = ["std"] }
+
+# Test-only.
+proptest = { version = "1.12", default-features = false, features = ["std"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
+scraper = { version = "0.29", default-features = false, features = ["errors"] }
+serde_json = "1.0"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "deny"
+unused_must_use = "deny"
+unreachable_pub = "deny"
+
+[workspace.lints.clippy]
+all = { level = "deny", priority = -1 }
+# A panic ends the isolate and every request in flight on it. Request
+# handling code therefore cannot panic on input. See ADR 0012.
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+unreachable = "deny"
+indexing_slicing = "deny"
+dbg_macro = "deny"
+print_stdout = "deny"
+print_stderr = "deny"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+# No `strip`: wasm-bindgen reads the target-features section, and wasm-opt
+# reduces the size afterwards. See the technical validation record.

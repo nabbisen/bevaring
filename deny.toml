@@ -1,0 +1,49 @@
+# The dependency policy of Bevaring, checked by `cargo deny check`
+# (gate `deny`). See docs/src/design/security.md, "Supply chain".
+
+[graph]
+# The Worker's target, and the target the tests run on.
+targets = ["wasm32-unknown-unknown", "x86_64-unknown-linux-gnu"]
+all-features = true
+
+[advisories]
+version = 2
+# A yanked version is a version its authors took back.
+yanked = "deny"
+# Every entry needs a reason and says when it is looked at again. Both
+# crates below are not vulnerable: their authors stopped maintaining them.
+# Bevaring does not use either directly and cannot replace them alone.
+ignore = [
+    { id = "RUSTSEC-2026-0543", reason = "chrono comes with worker 0.10. Looked at again at every upgrade of the worker crate." },
+    { id = "RUSTSEC-2024-0436", reason = "paste is a compile-time macro used by leptos 0.8 and its crates. Looked at again at every upgrade of leptos." },
+]
+
+[licenses]
+version = 2
+# Licences that are compatible with distributing Bevaring under Apache-2.0
+# without obligations beyond attribution.
+allow = [
+    "Apache-2.0",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "MIT",
+    "Unicode-3.0",
+    "Zlib",
+]
+confidence-threshold = 0.93
+# A public-domain dedication without a patent grant: accepted for this one
+# small crate, which leptos uses at compile time only.
+exceptions = [{ allow = ["CC0-1.0"], crate = "base16" }]
+
+[bans]
+# Two versions of one crate cost size; they are reported, not refused.
+multiple-versions = "warn"
+wildcards = "deny"
+# Crates of this workspace depend on each other by path.
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []
