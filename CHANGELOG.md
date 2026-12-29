@@ -12,7 +12,9 @@ prefix.
 
 This will be released as **0.1.0**, "Foundation", when the project owner
 authorizes it. It runs on a developer's machine with fictional
-demonstration data and must not hold real customer data.
+demonstration data and must not hold real customer data. It is built and
+tested with the versions pinned in `tools/versions.toml`, `Cargo.lock`
+and `package-lock.json`.
 
 ### Added
 
@@ -54,8 +56,9 @@ demonstration data and must not hold real customer data.
 
 ### Security
 
-- Nothing is served without a signed-in person, and such a request cannot
-  find out which addresses exist.
+- No page is served without a signed-in person, and a request without
+  one cannot find out which pages exist. The stylesheet and the icon are
+  public files.
 - Development sign-in needs the local environment, a loopback host and
   the key of the running server, all three. A page of another website
   that is open in the same browser cannot read the demonstration.
@@ -67,3 +70,29 @@ demonstration data and must not hold real customer data.
 - Log records contain no content of a request.
 - The local runtime is started without its own explorer of local data.
 - The built module names no directory of the machine that built it.
+
+### Known limits
+
+- Nothing can be changed through the pages: every request reads.
+- The signal is evaluated when a page is requested. No result is stored.
+- There is one kind of source, the demonstration data. Nothing is
+  imported yet.
+- Every time is shown in UTC.
+- Development sign-in protects against pages of other websites. It does
+  not separate the programs of one machine: a browser sends the sign-in
+  cookie to every server on `localhost`.
+- Built and tested on Linux only: on a developer's machine and on the
+  runner of continuous integration. Other systems have not been tried.
+- Not proven yet: everything that needs a hosted environment, and use
+  with a screen reader by a person. The
+  [validation record](./docs/src/design/validation.md) lists what was
+  proven and what was not.
+
+### Migrations
+
+- `0001_foundation` creates the schema. There is nothing to upgrade from.
+  Once 0.1.0 is released, that file is never edited, and a gate holds it
+  to its checksum.
+- The local database is the only database there is, and it holds nothing
+  that cannot be made again: `python3 -B tools/dev.py reset` removes it,
+  and `python3 -B tools/dev.py demo` creates it.

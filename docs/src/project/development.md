@@ -127,6 +127,8 @@ The rules between the crates are in
   restricts every table it touches by it.
 - A new statement comes with its two-tenant isolation test.
 - A released migration is never edited. The schema changes by a new file.
+  The `policy` gate holds every released migration to the checksum in
+  `tools/released-migrations.toml`.
 
 **Texts and pages**
 
@@ -148,8 +150,10 @@ The rules between the crates are in
 
 - One purpose per commit. The message says what changes and why, in the
   imperative: "Add the account scope to the ticket query".
-- Work for an RFC happens on a branch and arrives through a pull request
-  with its evidence; see [Process](./process.md).
+- Work for an RFC is handed in as a review request with its evidence;
+  see [Process](./process.md). A contribution from outside the team
+  arrives as a pull request; see
+  [CONTRIBUTING.md](https://github.com/nabbisen/bevaring/blob/main/CONTRIBUTING.md).
 
 ## Recipes
 
@@ -171,7 +175,8 @@ The rules between the crates are in
 **Change the schema**
 
 1. Add `migrations/NNNN_words.sql` with the next number. Declare the
-   plane of every new table in a comment before it.
+   plane of every new table in a comment before it. A file that has been
+   released stays as it is.
 2. Extend the statement catalogue and its tests.
 3. Extend the demonstration data in `tools/seed.py` if the new records
    should be seen.
@@ -184,6 +189,16 @@ The rules between the crates are in
    `worker-build`, Wrangler, the compatibility date) the end-to-end gate
    is the proof.
 3. One upgrade per change, with what was observed.
+
+**Add or change a workflow of the forge**
+
+1. Pin every action by its full commit hash, and name the release it
+   belongs to in a comment.
+2. State the permissions once, for the whole workflow, and enter them in
+   the list in `tools/checks/workflows.py` in the same change. The
+   `policy` gate refuses a workflow that is not listed, and one that
+   states anything else.
+3. No workflow runs on `pull_request_target` or `workflow_run`.
 
 ## Troubleshooting
 

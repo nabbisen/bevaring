@@ -3,6 +3,10 @@
 **Status.** Proposed.
 **Tracks.** The milestone and the requirement IDs this RFC serves.
 **Touches.** The crates, schemas, documents and interfaces this RFC changes.
+**Approval.** Whether this RFC needs the project owner's approval: it does
+when it changes a security boundary, breaks compatibility or changes the
+architecture in a major way. On acceptance: who approved it, when, and for
+which milestone.
 
 ## Summary
 

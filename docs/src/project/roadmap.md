@@ -12,8 +12,9 @@ The architect proposes the roadmap. The project owner reviews and
 authorizes it, milestone by milestone. The roadmap says, for each
 milestone, whether it is authorized.
 
-The first question the roadmap puts to the owner is the order of the two
+The first question the roadmap put to the owner was the order of the
 milestones after the foundation
 ([DEC-18](../requirements/open-decisions.md)): the complete workflow on
 synthetic data first, or real sign-in and a hosted environment first. The
-roadmap proposes the workflow first and gives its reasons.
+owner decided on 2026-12-29: the workflow first. The roadmap gives the
+reasons, the cost of this order, and what it requires.

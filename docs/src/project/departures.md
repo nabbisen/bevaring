@@ -32,8 +32,8 @@ in the [decision records](../adr/index.md) and the design pages.
 
 | The materials proposed | Bevaring does | Why | Record |
 |---|---|---|---|
-| Begin with one tenant in a dedicated database; decide between a database per tenant and cells before opening to many tenants | One shared database from the start, built for many tenants in every layer, with the control plane and the data plane separated so that cells can follow | It keeps the materials' intent: every tenant key and check from the first day, and the placement decision before growth. It adds what the proof showed: a Worker can choose among declared databases at run time, which makes cells reachable without building them now. | [ADR 0006](../adr/0006-tenant-data-placement.md) |
-| Authentication with an identity provider, compatible with OpenID Connect; details open | OpenID Connect relying party, no stored credentials, sessions on the server; built in milestone 0.4.0. Until then, development sign-in that needs the local environment, a loopback host and a key made for each run of the local server. | The direction is the materials'. The order is the project's: the workflow is built and shown on synthetic data before the service is opened to real users. | [ADR 0007](../adr/0007-authentication-by-openid-connect.md) |
+| Begin with one tenant in a dedicated database; decide between a database per tenant and cells before opening to many tenants | One shared database from the start, built for many tenants in every layer, with the control plane and the data plane separated so that cells can follow. The project owner accepted it for the milestones before the pilot; the roadmap proposes that they hold no real customer data. The placement is decided again before the pilot, and the materials' recommendation, a database of its own for the pilot tenant, is the proposed starting point of that decision. | Before the pilot there is no real data to separate, and one database lets the isolation controls be built and attacked with two tenants from the first day. From the materials it keeps every tenant key and check from the first day, and the placement decision before growth. It adds what the proof showed: a Worker can choose among declared databases at run time, which makes cells reachable without building them now. What the recommendation protects, the physical separation of the first real data, is not given up: it is the question of the decision before the pilot. | [ADR 0006](../adr/0006-tenant-data-placement.md) |
+| Authentication with an identity provider, compatible with OpenID Connect; details open | OpenID Connect relying party, no stored credentials, sessions on the server. Sessions are built in milestone 0.2.0, sign-in through an identity provider in milestone 0.4.0. Until then, development sign-in that needs the local environment, a loopback host and a key made for each run of the local server. | The direction is the materials'. The order is the project's, decided by the project owner ([DEC-18](../requirements/open-decisions.md)): the workflow is built and shown on synthetic data before the service is opened to real users. | [ADR 0007](../adr/0007-authentication-by-openid-connect.md) |
 
 ## Product and plan
 
@@ -43,7 +43,16 @@ in the [decision records](../adr/index.md) and the design pages.
 | Phase 0 ends when a design partner has validated the problem | Milestone 0.1.0 ends when the technical foundation is proven. Customer discovery runs beside the milestones and is the owner's. | The technical foundation does not depend on which customer comes first. Waiting for discovery would have delayed what could be proven now; building further than the foundation without it would not be justified, which is why the first signal is marked as a working definition. | `ROADMAP.md`, [DEC-01](../requirements/open-decisions.md), [DEC-13](../requirements/open-decisions.md) |
 | "The first signal" to be defined with a design partner | A precise working definition, built and shown: an increase of unresolved high-priority support tickets | A definition that can be run can be discussed. Its usefulness is not established and the product says so. | [Domain model](../design/domain-model.md#the-first-signal), DEC-13 |
 | The smallest vertical slice has one source path, one timeline, one signal, one human assessment and one action record | Milestone 0.1.0 has the source data, the timeline and the signal, read-only. Ingestion is milestone 0.2.0; assessment and action are milestone 0.3.0. | The first milestone proves the architecture end to end with the smallest workflow that touches every layer. The slice of the materials is complete with milestone 0.3.0, built on the foundation by the development team. | [ADR 0002](../adr/0002-architect-builds-the-foundation.md), `ROADMAP.md` |
-| The architect designs and the team implements | The architect built milestone 0.1.0; the team implements from milestone 0.2.0 on | The first milestone is the architecture itself and had no pattern to hand off. | [ADR 0002](../adr/0002-architect-builds-the-foundation.md) |
+
+## The process
+
+One departure is from the project's own process and not from the
+materials. The process is: the architect designs, and a development team
+implements from handoffs. The architect built milestone 0.1.0, because
+the first milestone is the architecture itself and had no pattern to hand
+off. The team implements from milestone 0.2.0 on. The project owner
+confirmed it on 2026-12-29; see
+[ADR 0002](../adr/0002-architect-builds-the-foundation.md).
 
 ## Wording
 

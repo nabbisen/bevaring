@@ -83,8 +83,11 @@ Decided in [ADR 0007](../adr/0007-authentication-by-openid-connect.md).
   directory on every request. A user who is not active there is not
   signed in; the page says so to the holder of the key and to nobody
   else.
-- **Milestone 0.4.0:** sign-in through OpenID Connect and sessions on the
-  server.
+- **Milestone 0.2.0:** sessions on the server, begun by development
+  sign-in, with the first request that changes something.
+- **Milestone 0.4.0:** sign-in through OpenID Connect, which then begins
+  a session everywhere but on a developer's machine, and the session
+  cookie in its hosted form (`Secure`, the `__Host-` prefix).
 
 ## Authorization
 
@@ -284,16 +287,26 @@ own defaults, and no development sign-in.
   from the public registries.
 - **Built.** No install script of an npm package is approved. Continuous
   integration uses actions pinned by full commit hash, with a read-only
-  token.
+  token. The `policy` gate holds every workflow to that: one that is not
+  listed with its permissions, that states other permissions, or that
+  runs on an event which hands a token of the repository to code from
+  outside, fails.
+- **Built.** A released migration is held to its checksum by the `policy`
+  gate, so the schema of a release cannot change after the fact without
+  being seen.
 
 ## What is not built yet
 
 | Control | Arrives with |
 |---|---|
 | Sessions, anti-forgery tokens, input validation for forms | 0.2.0 |
+| A notice on every page that the environment is for demonstration, for as long as it has no real sign-in | 0.2.0, as a proposed amendment of the roadmap |
 | Audit events | 0.2.0 |
-| Ingestion limits, quotas, webhook verification | 0.2.0 and the first connector |
+| Limits of an import: size, rows, kind of file | 0.2.0 |
+| Webhook verification | the first connector (0.5.0) |
+| Quotas per tenant | open ([DEC-09](../requirements/open-decisions.md)); before a second tenant with real data shares a database |
 | Real sign-in, invitations, hosted environments, rate limits at the edge | 0.4.0 |
+| The placement of tenant data, decided again ([ADR 0006](../adr/0006-tenant-data-placement.md)) | before real customer data is first stored |
 | Data-flow inventory, retention, export and deletion | before production data ([SEC-PRIV](../requirements/security.md)) |
 | Independent security review | before the pilot |
 

@@ -5,6 +5,12 @@ the first invariant of the system ([SEC-TEN](../requirements/security.md)).
 This page describes how it is made structural, so that it does not depend
 on every developer remembering it on every line.
 
+**What is built.** Version 0.1.0 reads a tenant's data through requests
+and does nothing else with it: no statement changes anything, and there
+is no object storage, no queue and no background job. Layers 1, 2, 3 and
+5 are built for exactly that. Each layer says below what is still
+designed and not built.
+
 ## The model
 
 - A **user** is a person's identity in Bevaring. It is global: one person
@@ -42,15 +48,18 @@ TenantScope { tenant, user, role, account scope }
 - Every port of the data plane takes a `&TenantScope`. A use case cannot
   pass a tenant identifier it read from a request, because no port accepts
   a bare identifier.
-- A background job has no principal. It obtains a `TenantScope` for a
-  service identity from the directory, by the tenant recorded in trusted
-  job metadata, and with the permissions of that service identity only
-  ([SEC-AUTHZ-03](../requirements/security.md)).
+- **Not built yet.** A background job has no principal. It will obtain
+  a `TenantScope` for a service identity from the directory, by the
+  tenant recorded in trusted job metadata, and with the permissions of
+  that service identity only
+  ([SEC-AUTHZ-03](../requirements/security.md)). It arrives with the
+  first job, in milestone 0.2.0.
 
 ## Layer 2 — the schema
 
-Every table of the data plane follows these rules. A gate checks them
-against the migration files.
+Every table of the data plane follows these rules. Tests apply the
+migration files to a database and hold its schema to rules 1 to 4; rule 5
+is held by a test of the statement catalogue.
 
 1. The first column of the primary key is `tenant_id`.
 2. Every foreign key between two tenant tables is **composite** and
@@ -70,26 +79,40 @@ All SQL lives in one catalogue of named statements in
 SQL.
 
 - Every data-plane statement binds the tenant as parameter `?1` and
-  restricts every table it touches by it. A gate parses the catalogue and
-  fails when a statement does not.
+  restricts every table it touches by it. A test reads every statement
+  of the catalogue and fails when one does not.
 - The same statements run in two places: on D1 inside the Worker, and on
   SQLite in native tests, against the same migration files. The native
-  tests fill **two tenants** and prove, for every statement, that the
-  result for one tenant never contains a row of the other and that a write
-  for one tenant never changes the other.
-- A new statement without its isolation test fails review; the test
-  harness lists the statements that have none.
+  tests fill **two tenants**, which share identifiers on purpose, and
+  prove for every statement that the result for one tenant is the same
+  with and without the records of the other.
+- A new statement without its probe against two tenants fails a test:
+  the probes are compared with the list of all statements.
+- **Not built yet.** A statement that changes something. Every statement
+  of 0.1.0 reads. The first one that writes arrives in milestone 0.2.0,
+  with the proof that a change for one tenant never changes a record of
+  another.
+
+The controls of this layer and of layer 2 were seen to refuse eight
+planted defects, one at a time
+([validation record](./validation.md), Run 4).
 
 ## Layer 4 — everything that is not the database
 
-| Surface | Rule |
-|---|---|
-| Object storage | Keys start with the tenant, as a convention. The server derives the key from the `TenantScope`; a key from a request is never used. A prefix is not an authorization boundary. |
-| Queue messages | The envelope carries the tenant. The consumer re-establishes the scope from the directory and refuses a message whose tenant is unknown or inactive. |
-| Caches | Not used yet. Keys will carry the tenant. |
-| Logs and metrics | The tenant identifier appears only where it is safe; content never does. |
-| Exports and signed URLs | Produced only by a use case that holds a `TenantScope`; short-lived. |
-| AI retrieval | Not used yet. Retrieval will run through the same ports, and so through the same scope. |
+This layer is a design. Of its surfaces only the log exists in 0.1.0.
+Where the objects and the messages of a tenant are placed, in a store and
+a queue that all tenants share or in several, is not decided by any
+record yet. The RFC that brings the first of them decides it, with a
+decision record.
+
+| Surface | Rule | State |
+|---|---|---|
+| Object storage | Keys start with the tenant, as a convention. The server derives the key from the `TenantScope`; a key from a request is never used. A prefix is not an authorization boundary. | Not built; milestone 0.2.0 |
+| Queue messages | The envelope carries the tenant. The consumer re-establishes the scope from the directory and refuses a message whose tenant is unknown or inactive. | Not built; milestone 0.2.0 |
+| Caches | Keys will carry the tenant. | Not used |
+| Logs and metrics | The tenant identifier appears only where it is safe; content never does. | Built for the log: a record holds no content of a request, and no tenant identifier either. There are no metrics yet. |
+| Exports and signed URLs | Produced only by a use case that holds a `TenantScope`; short-lived. | Not built; milestone 0.5.0 |
+| AI retrieval | Retrieval will run through the same ports, and so through the same scope. | Not used |
 
 ## Layer 5 — adversarial tests
 
@@ -100,9 +123,9 @@ Isolation has tests of its own, beyond the ordinary tests of each role
 - **Use-case level** — a principal of tenant A asks for a record of tenant
   B by its identifier and receives "not found", indistinguishable from a
   record that does not exist.
-- **Request level** — the end-to-end suite repeats this through HTTP: path
-  identifiers, query parameters and, later, form bodies, pagination
-  cursors, object keys and job metadata.
+- **Request level** — the end-to-end suite repeats this through HTTP,
+  for the identifiers in a path. Form bodies, pagination cursors, object
+  keys and job metadata follow with the features that bring them.
 
 A cross-tenant result in any of them blocks a release.
 

@@ -52,8 +52,9 @@ be traced to its source and every decision to a person.
 **When to use it now.** To evaluate the concept and the design, to see
 the foundation run, and to contribute to it.
 
-**When not to use it yet.** For real customers or real data. There is no
-real sign-in before milestone 0.4.0.
+**When not to use it yet.** For real customers or real data. Real sign-in
+arrives with milestone 0.4.0, and the first real data with the pilot that
+milestone 0.5.0 prepares.
 
 ## Quick start
 

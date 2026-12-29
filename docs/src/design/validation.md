@@ -164,10 +164,12 @@ every sentence of its pages stay true when nothing but time passes?
 
 ### Method
 
-Before the first publication, the foundation was read by a second
-reviewer that had no part in writing it and could change nothing. Each of
-its findings was reproduced before it was fixed. Each fix is held by a
-test, and each such test was seen to fail with the defect put back.
+Before the first publication, the foundation was read a second time,
+independently of its author: by an automated reader that the architect
+started, which had no part in writing the foundation and could change
+nothing. It was not a review by a person. Each of its findings was
+reproduced before it was fixed. Each fix is held by a test, and each such
+test was seen to fail with the defect put back.
 
 Probes against the built Worker ran under the local Workers runtime,
 through HTTP, also with requests that no browser and no client library
@@ -257,6 +259,47 @@ their answer. They are recorded here so that nobody looks for that code:
 | Release Wasm module | 743 KB (185 KB gzip) | With trimmed paths. Before the paths were trimmed it was 752 KB (187 KB gzip) on the machine of this record: 21 KB more than in Run 2, for sign-in by key and the answers to requests that cannot be read. The gate `wasm` holds the compressed size under a budget of 1,000 KB. |
 | End-to-end assertions | 1,584 in seven runs | Six users, and one of them a second time on data that was received five days ago. Run 2 made 795. |
 
+## Run 4 — do the isolation controls refuse a defect? (2026-12-29)
+
+### Question
+
+The decision to keep all tenants in one database
+([ADR 0006](../adr/0006-tenant-data-placement.md)) rests on controls that
+are meant to make a statement that reads across tenants impossible to
+write unnoticed. A control that cannot fail protects nothing. Does each
+of them fail when the defect it exists for is planted?
+
+### Method
+
+In a second working copy of commit `5de1ceb`, eight defects were planted, one
+at a time. After each, the tests of the platform crate ran, or the
+`policy` gate for the defect that needs no build. The working copy was
+restored after each, and the unchanged tree passed before and after.
+
+### Results
+
+| # | Planted defect | Refused by | Result |
+|---|---|---|---|
+| 30 | A new statement of the data plane without any restriction by the tenant, registered everywhere | The test that reads every statement, and three tests with two tenants | **Proven** |
+| 31 | A restriction by the tenant that is there and does not restrict: one `AND` became `OR` | Three tests with two tenants and five tests of results. The test that reads the statements passed, as expected: it reads text and does not run it. | **Proven** |
+| 32 | A statement that is missing from the list of all statements | The test that compares the list with the catalogue | **Proven** |
+| 33 | A statement of the data plane without a probe against two tenants | The test that compares the probes with the list | **Proven** |
+| 34 | A statement of the data plane declared as a statement of the directory | Four tests, among them the one that allows a statement only the tables of its plane | **Proven** |
+| 35 | A migration with a data table whose key does not start with the tenant and which references the directory | Three tests of the schema | **Proven** |
+| 36 | SQL text outside the catalogue, in a use case | The `policy` gate | **Proven** |
+| 37 | A join that matches the other table without the tenant | The test that reads every statement, two tests with two tenants and two tests of results | **Proven** |
+
+### Findings
+
+1. **Reading a statement and running it against two tenants are two
+   controls, and each is needed.** Defect 31 satisfies every rule that
+   can be read from the text; only running it shows it. Defects 32 and 33
+   read and run correctly; only the comparison of lists shows them.
+2. **The run says nothing about what does not exist.** No statement of
+   0.1.0 changes anything, and there is no object storage, no queue and
+   no background job. Each of them arrives with controls and tests of its
+   own, and those are to be seen to fail in the same way.
+
 ## Platform facts verified in documentation (2026-12-29)
 
 These are read from Cloudflare's documentation on the stated date. Limits
@@ -274,6 +317,7 @@ depends on them.
 | D1 maximum query duration | 30 seconds, also for a whole batch |
 | D1 concurrency | one query at a time per database |
 | D1 transactions | `batch()` runs in one transaction; SQL transaction control statements are rejected |
+| D1 point-in-time recovery | Always on; the documentation describes no way to switch it off. An earlier state can be restored for up to 30 days on the paid plan, 7 days on the free plan. A restore replaces the whole database in place; the documentation describes no restore of a part of it, and no way to remove a record from this history. |
 | D1 access from a Worker | only through a binding declared in the Worker's configuration |
 | D1 read replication | sequential consistency through the Sessions API |
 | D1, R2 and Durable Objects jurisdictions | EU, US, FedRAMP. **Japan is not a jurisdiction.** |
@@ -288,6 +332,9 @@ depends on them.
 | D1 latency from the Worker's location to the database's location | Page response time; session lookups | First staging deployment |
 | D1 behaviour at a realistic evidence volume: query plans, rows scanned | Tenant size limits, index design | Before the pilot (milestone 0.5.0) |
 | Queue retry, dead-letter and replay behaviour on the real platform | Ingestion reliability | Milestone 0.2.0, then staging |
-| Moving one tenant between databases (cells) | The exit path of ADR 0006 | Before the second cell is needed |
+| Object storage and a queue in the product itself. Run 1 proved both in a throwaway Worker, locally. | Ingestion | Milestone 0.2.0 |
+| A run of the Worker on a schedule. It has not been tried at all, not even locally. | The stored signals of milestone 0.3.0 run on a schedule | Before the RFC of stored signals is accepted |
+| The session cookie in its hosted form (`Secure`, with the `__Host-` prefix). A local server speaks plain HTTP. | Sessions are built in milestone 0.2.0 and used on a hosted environment from 0.4.0 on | First staging deployment (milestone 0.4.0) |
+| Moving one tenant between databases (cells) | The exit path of ADR 0006 | Before the placement is decided again (milestone 0.5.0) |
 | Backup, restore and tenant deletion on D1 and R2 | Recovery objectives, offboarding | Before the pilot |
 | `leptos_i18n` on Workers | Not needed; see [ADR 0005](../adr/0005-typed-message-catalogue.md) | Only if that decision is reopened |

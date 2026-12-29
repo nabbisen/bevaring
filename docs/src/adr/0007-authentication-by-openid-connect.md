@@ -16,7 +16,7 @@ product ([SEC-AUTH](../requirements/security.md)).
 
 ## Decision
 
-**The design, built in milestone 0.4.0**
+**The design**
 
 1. Bevaring is an **OpenID Connect relying party**. It uses the
    authorization code flow with PKCE, validates the identity token, and
@@ -31,6 +31,17 @@ product ([SEC-AUTH](../requirements/security.md)).
 4. Signing in proves who a person is. **What they may do comes only from
    an active membership** in a tenant ([Tenancy](../design/tenancy.md)).
    A person joins a tenant by invitation.
+
+Sign-in through an identity provider and invitations (points 1, 2 and 4)
+are built in milestone 0.4.0. The session of point 3 is built earlier, in
+milestone 0.2.0, with the first request that changes something: the
+record on the server, its lifetime and its idle limit, and how a person
+ends it. Development sign-in then begins such a session. Milestone 0.4.0
+adds the rest: the identity provider as the way a session begins; the
+ending of a session by an administrator, which belongs to the workflow of
+the organization administrator; and the cookie in its hosted form. A
+local server speaks plain HTTP, and a cookie that is `Secure` and carries
+the `__Host-` prefix cannot be relied on there.
 
 **Until then: development sign-in, and nothing else**
 
@@ -87,7 +98,7 @@ against publishing a local server under another name.
   states exactly what is protected and what is not.
 - The cookie of development sign-in is not the session of point 3. It
   holds the key itself, exists in the local environment only, and is
-  replaced, not extended, by real sessions in milestone 0.4.0.
+  replaced, not extended, by the session of point 3 in milestone 0.2.0.
 - **Requests that change something need an anti-forgery token before the
   first of them exists** (milestone 0.2.0). Until then the Worker accepts
   `GET` and `HEAD` only, so a request that carries the cookie without the
@@ -104,3 +115,13 @@ against publishing a local server under another name.
   vendor. It may be used in addition, not instead.
 - **Sign-in links by e-mail.** It needs outbound mail and makes the
   mailbox the only factor.
+
+## Corrections
+
+- **2026-12-29.** This record said that sessions on the server are built
+  in milestone 0.4.0, together with sign-in through an identity provider.
+  The roadmap had them in milestone 0.2.0, with the first request that
+  changes something, and the project owner decided that order on this
+  date ([DEC-18](../requirements/open-decisions.md)). The roadmap decides
+  what is built when; the wording here was corrected in three places to
+  agree with it. What is decided, points 1 to 7, is unchanged.

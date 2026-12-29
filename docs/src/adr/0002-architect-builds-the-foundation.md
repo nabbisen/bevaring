@@ -2,7 +2,8 @@
 
 **Status.** Accepted
 **Date.** 2026-12-29
-**Decides.** Architect, within the process the project owner set
+**Decides.** Architect, within the process the project owner set.
+Confirmed by the project owner on 2026-12-29.
 
 ## Context
 
@@ -28,8 +29,10 @@ in kind from the ones after it:
    It has no handoff documents.
 2. **From milestone 0.2.0 on, every RFC is implemented by the development
    team from handoffs.** The architect designs, answers questions and
-   reviews. The architect does not implement product code after 0.1.0,
-   except to repair a defect of the foundation that blocks the team.
+   reviews. The architect does not implement product code after 0.1.0.
+   When a defect of the foundation blocks the team, the architect may
+   repair it with the owner's explicit authorization for that repair,
+   and not without it.
 3. The foundation contains **one worked example of every pattern** the
    team will repeat: a port and its adapter, a statement with its
    isolation test, a use case with its permission, a page with its tests,
@@ -45,6 +48,12 @@ in kind from the ones after it:
   or wrong.
 - After 0.1.0 the architect's time goes to design and review, which is
   where the process needs it.
+- **The foundation holds no example of a request that changes
+  something.** Nothing can be changed in milestone 0.1.0, so it has no
+  form, no session and no audit record. The first RFC of milestone 0.2.0
+  establishes these patterns. Its design is therefore written down to
+  the interfaces, the statements and the tests, so that the team
+  implements a design and does not have to invent one.
 
 ## Alternatives considered
 
@@ -53,3 +62,13 @@ in kind from the ones after it:
   to invent them. The result would have been reviewed against nothing.
 - **The architect implements permanently.** It does not scale, and it
   removes the review between design and implementation.
+
+## Corrections
+
+- **2026-12-29.** The project owner confirmed this decision, and the
+  header says so. Two things were corrected on the same day, before
+  anything was released. Point 2 had let the architect repair a blocking
+  defect of the foundation without asking. In this project the architect
+  implements only with the owner's explicit authorization, so the repair
+  needs it too. And the consequences now name the patterns the
+  foundation does not contain. Who builds what is unchanged.

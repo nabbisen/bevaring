@@ -5,7 +5,7 @@ It belongs to one accepted RFC and has no state of its own.
 
 **RFC.** Link to the RFC in `accepted/`.
 **Unit.** `NNN-UU`: the RFC number and the unit number inside it.
-**Depends on.** Units that must be merged first, or "none".
+**Depends on.** Units that must be on `main` first, or "none".
 
 ## Purpose
 

@@ -1,8 +1,13 @@
 # Roadmap
 
-> **State of this document: proposal.** The architect proposes the
-> roadmap. The project owner reviews and authorizes it. Until a milestone
-> is marked *Authorized*, no work on it starts.
+> **State of this document.** The architect proposes the roadmap, and the
+> project owner reviews and authorizes it. On 2026-12-29 the owner decided
+> the order of the milestones, authorized milestone 0.2.0, and agreed to
+> the release of 0.1.0 after the owner's review. Since then the architect
+> has proposed amendments to milestone 0.2.0; they are marked as such and
+> await the owner's confirmation. The milestones after 0.2.0 are
+> proposals: until a milestone is marked *Authorized*, no work on it
+> starts.
 
 Bevaring is schedule-first. This roadmap is the schedule: an **ordered
 list of milestones**. Each milestone has a purpose, a scope, what it
@@ -14,8 +19,8 @@ dates. A milestone is finished when its exit criteria are met
 
 | Milestone | Name | What a person can do when it is finished | Built by | State |
 |---|---|---|---|---|
-| **0.1.0** | Foundation | Run the product locally and see one explained signal on demonstration data, in Japanese and English | Architect | **Built.** Awaits the owner's review and the authorization to release. |
-| **0.2.0** | Evidence in | Import accounts and support tickets, see them on the timeline with their origin, and correct what could not be matched | Development team | Proposed |
+| **0.1.0** | Foundation | Run the product locally and see one explained signal on demonstration data, in Japanese and English | Architect | **Built.** The owner agreed on 2026-12-29 to its release, after the owner's review. The tag is made on the commit the owner authorizes. |
+| **0.2.0** | Evidence in | Import accounts and support tickets, see them on the timeline with their origin, and correct what could not be matched | Development team | **Authorized** on 2026-12-29. Its RFCs are being written. Amendments are proposed. |
 | **0.3.0** | Decide and act | Assess a signal, accept a recommendation, and track the action that follows | Development team | Proposed |
 | **0.4.0** | Real users | Sign in with an identity provider, invite colleagues, and use a hosted environment | Development team | Proposed |
 | **0.5.0** | Pilot readiness | Run a pilot with a design partner on their real data, under agreed rules | Development team | Proposed |
@@ -26,18 +31,21 @@ handoffs are written; work may start) → *In progress* → *Built* (exit
 criteria met, with evidence) → *Released* (tagged with the owner's
 authorization).
 
-## The order, and the decision it needs
+## The order
 
-The milestones after the foundation can be ordered in two ways
+The milestones after the foundation could be ordered in two ways
 ([DEC-18](./docs/src/requirements/open-decisions.md)):
 
-- **Workflow first (proposed).** 0.2.0 and 0.3.0 complete the loop from
-  evidence to a tracked action, on imported and demonstration data, on a
-  developer's machine. Real sign-in and hosting follow in 0.4.0.
+- **Workflow first.** 0.2.0 and 0.3.0 complete the loop from evidence to
+  a tracked action, on imported and demonstration data, on a developer's
+  machine. Real sign-in and hosting follow in 0.4.0.
 - **Hosting first.** Real sign-in and a hosted environment come directly
-  after the foundation; the workflow follows.
+  after the foundation; the workflow follows. Inviting people and
+  assigning roles change state, so this order would have needed the
+  first part of 0.2.0 before it as well.
 
-The roadmap proposes **workflow first**, for three reasons:
+**The project owner decided on 2026-12-29: workflow first**, as the
+roadmap had proposed, for three reasons:
 
 1. **The largest uncertainty is the product, not the platform.** Whether
    the signal is useful and whether the workflow fits real work can be
@@ -47,14 +55,34 @@ The roadmap proposes **workflow first**, for three reasons:
    real local runtime, and the validation record lists what was proven.
    What only a hosted environment can prove is listed too, and is checked
    in 0.4.0.
-3. **Nothing has to be redone.** Sessions, forms and audit are built in
-   0.2.0 in their final design; 0.4.0 changes how a session begins, not
-   what a session is.
+3. **Little has to be redone.** Sessions, forms and audit are built in
+   0.2.0 as they will stay. 0.4.0 adds how a session begins for real
+   users, and the session cookie in the form that only a hosted
+   environment can use.
 
 The cost of this order: **until 0.4.0 the product cannot hold real data**
-and cannot be used outside a developer's machine. If a design partner
-needs to see their own data on a hosted system early, the order should be
-reversed.
+and cannot be used outside a developer's machine. The recommendation
+assumed that no design partner needs to see their own data on a hosted
+system before 0.4.0.
+
+**What this order requires.** Each of these is written into the milestone
+that carries it. For milestone 0.2.0, which was already authorized, they
+are proposed as amendments:
+
+- *The product itself says that it must not hold real data.* From 0.2.0
+  on a person can put a file of their own into Bevaring. Until real
+  sign-in exists, every page says that the environment is for
+  demonstration. The RFC of the import says how this is kept at the
+  place where a file enters (0.2.0).
+- *A session is built once.* The record of a session, its limits, the
+  protection of forms and the audit record are built in 0.2.0 and stay.
+  Development sign-in begins a session there.
+- *What only a hosted environment can prove stays an assumption until it
+  is measured*: response times, the latency of the database, the limits
+  of the platform, the behaviour of queues and schedules. The
+  [validation record](./docs/src/design/validation.md) lists them. An RFC
+  of 0.2.0 or 0.3.0 that rests on one of them names it, and keeps what
+  depends on it small enough to change.
 
 ## The discovery track
 
@@ -65,8 +93,7 @@ The numbers refer to the
 
 | Question | Decision | Needed before |
 |---|---|---|
-| Which order: workflow first or hosting first? | DEC-18 | 0.2.0 is planned in detail |
-| Is the first signal useful to a real Customer Success team? | DEC-13 | 0.3.0 hardens the signal workflow |
+| Is the first signal useful to a real Customer Success team? | DEC-13 | The end of 0.3.0, for a first recorded judgment (its exit criterion 4); the pilot, for the decision |
 | Which identity provider serves tenants that bring none? | DEC-05 | 0.4.0 |
 | Which customer segment and workflow come first, and who is the design partner? | DEC-01 | 0.5.0 is planned in detail |
 | Which source system is the first production connector? | DEC-02, DEC-14 | 0.5.0 |
@@ -123,7 +150,7 @@ assessment and action; real sign-in; a hosted environment; AI.
 | 4 | Missing and stale data are shown as such, never as "no signal" | Met: domain, page and end-to-end tests; a result changes only when its data changes |
 | 5 | Every gate passes locally and in continuous integration | Met: locally, and in continuous integration for the first commit of the milestone (2026-12-29). The badge of the [README](./README.md) shows the state of the trunk. |
 | 6 | The documentation lets a new developer build, run, test and extend the product | Met: [development guide](./docs/src/project/development.md) |
-| 7 | The foundation has been read by somebody who did not write it, and what was found is fixed | Met: a review before the first publication; its findings and their fixes are Run 3 of the [validation record](./docs/src/design/validation.md). It does not replace the independent security review before the pilot. |
+| 7 | The foundation has been read independently of its author, and what was found is fixed | Met: an automated second reading before the first publication; its findings and their fixes are Run 3 of the [validation record](./docs/src/design/validation.md). It is not a review by a person, and it does not replace the independent security review before the pilot. |
 | 8 | The owner has reviewed the foundation | **Open** |
 
 ---
@@ -173,6 +200,34 @@ assessment and action; real sign-in; AI.
    message.
 6. The import and the correction workflow can be completed with a
    keyboard only, in both languages.
+
+**Amendments, proposed on 2026-12-29 after the authorization.** They
+await the owner's confirmation. The first three make requirements of the
+baseline observable in the milestone that first needs them. The fourth
+is new. The fifth places what the owner decided on the same day.
+
+7. *Proposed.* A request that changes something is refused when it
+   carries no session of a signed-in person, when it comes from another
+   origin, and when it lacks the anti-forgery token of that session. A
+   session ends when the person signs out and when its limits pass.
+   Tests show each ([SEC-AUTH-03](./docs/src/requirements/security.md)).
+8. *Proposed.* A person without the permission cannot change anything by
+   sending requests directly; tests show it.
+9. *Proposed.* A file has a largest size and a largest number of rows. A
+   file beyond them, or one that is not what the import accepts, is
+   refused before anything is stored
+   ([SEC-NET-02](./docs/src/requirements/security.md)).
+10. *Proposed.* Every page says that the environment is for
+    demonstration and must not hold real customer data, for as long as
+    the environment has no real sign-in. The page that takes a file says
+    it where the file is chosen.
+11. *Proposed.* The documentation is published as a site from `main`.
+    The site says which state of the product it describes, and the
+    README links to it. The owner decided the publication on 2026-12-29.
+    It needs a setting of the repository that only the owner can change.
+    The workflow that publishes is held to the same rules as the one
+    that tests: its actions are pinned, and it has no permission beyond
+    publishing.
 
 ---
 
@@ -238,6 +293,9 @@ environment.
    lists as not validated: response times, database latency, limits.
 6. **Times in the reader's time zone** (DEC-19).
 
+**Not in scope.** Real customer data. The first hosted environment holds
+fictional data; real data waits for the decisions of 0.5.0.
+
 **Exit criteria**
 
 1. An invited person signs in with their identity provider and sees only
@@ -273,6 +331,17 @@ in place and has been rehearsed.
    technology, and a security review.
 6. **The baseline for measuring the pilot**: time to first value, data
    quality, usefulness of signals, completion of actions.
+7. **The placement of tenant data, decided again**
+   ([DEC-03](./docs/src/requirements/open-decisions.md)). The owner
+   accepted one shared database for the milestones before the pilot.
+   Before real customer data is first stored, the owner decides again,
+   with this evidence: the
+   isolation tests run on the hosted environment, the measurements of
+   0.4.0, the security review, a rehearsed export and deletion of one
+   tenant, a rehearsed move of one tenant to a database of its own, and
+   a way to notice a read across tenants in operation. The architect
+   proposes as the starting point what the project plan recommended: the
+   pilot tenant has a database of its own.
 
 **Exit criteria.** The acceptance criteria "The first pilot" of the
 [quality requirements](./docs/src/requirements/quality.md) are met.
@@ -290,6 +359,9 @@ it is needed.
 - **AI assistance**, opt-in per tenant, with a deterministic fallback for
   every workflow, after the questions of DEC-08 are answered.
 - **More sources**, chosen by demand.
+- **Quotas per tenant**
+  ([DEC-09](./docs/src/requirements/open-decisions.md)), before a second
+  tenant with real data shares a database.
 - **Cells or dedicated databases**, when one of the triggers of
   [ADR 0006](./docs/src/adr/0006-tenant-data-placement.md) is reached.
 - **1.0**: the launch criteria of the quality requirements; the first
@@ -297,18 +369,31 @@ it is needed.
 
 ## What the owner is asked to decide now
 
-1. **The order of the milestones** (DEC-18): workflow first, as proposed,
-   or hosting first.
-2. **Release 0.1.0**: after reviewing the foundation, authorize the tag
-   `0.1.0`.
-3. **Start of 0.2.0**: authorize it. The architect then writes its RFCs
-   and handoffs for the development team.
-4. **Publication of the documentation**: whether the book is published as
-   a public site from the repository. It builds in continuous integration
-   either way.
+Milestone 0.2.0 is authorized, and its first RFC is being written. That
+RFC changes a security boundary, so it will need the owner's approval
+when it is proposed. Three things wait for the owner now:
+
+1. **The release of 0.1.0.** The owner agreed on 2026-12-29 to the
+   release of the foundation after the owner's review. The architect
+   prepares the release and reports its readiness. The tag is made on
+   the commit the owner authorizes.
+2. **The amendments to milestone 0.2.0**, exit criteria 7 to 11 in its
+   section: to confirm them, change them or strike them.
+3. **A measurement on the real platform before 0.4.0.** With workflow
+   first, two milestones are designed on platform behaviour that only a
+   hosted environment can show. A small probe would measure it while it
+   can still shape the design of ingestion: a program of its own, not
+   the product, with fictional data, run on the owner's account and
+   removed afterwards. The architect recommends it. It needs the owner's
+   account, and so the owner's decision.
+
+The questions of the discovery track, above, are needed by the points
+named there.
 
 ## History of this roadmap
 
 | Date | Change | Authorized by |
 |---|---|---|
 | 2026-12-29 | First proposal, with milestone 0.1.0 built | Proposal; not yet authorized |
+| 2026-12-29 | The order of the milestones is decided: workflow first (DEC-18). Milestone 0.2.0 is authorized. The release of 0.1.0 is agreed, after review. One shared database is accepted for the milestones before the pilot (DEC-03). The documentation is published as a site from 0.2.0 on. | The project owner |
+| 2026-12-29 | The decisions were checked against the project's rules, and what they need was written into the milestones. 0.2.0, which is authorized: exit criteria 7 to 11 as proposed amendments (the controls of requests that change something, the limits of an import, the notice of an environment without real sign-in, the documentation site). The proposed milestones: 0.4.0 holds no real customer data; 0.5.0 decides the placement of tenant data again, with its evidence; quotas per tenant after the pilot. | Proposed by the architect. Not authorized yet. |

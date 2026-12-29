@@ -165,8 +165,9 @@ script; and no real data belongs in this version. The threat model
 changes with every later milestone that adds an entry point, and each
 such RFC says how.
 
-Before the first publication the foundation was read by a second
-reviewer that had no part in writing it. Its findings changed the
+Before the first publication the foundation was read a second time,
+independently of its author, by an automated reader that the architect
+started. It was not a review by a person. Its findings changed the
 design in three places: development sign-in rests on a key and no longer
 on the host name; every request is answered by the pipeline; and a
 result of the signal no longer moves with the clock. The
@@ -185,11 +186,12 @@ part of milestone 0.5.0.
 
 ## Tests and evidence
 
-Measured on 2026-12-29 on the commit that completes this RFC:
+Measured on 2026-12-29, on the last commit before the release was
+prepared:
 
 | Gate | Result |
 |---|---|
-| `policy` | 10 checks, no finding; their 53 self-tests pass |
+| `policy` | 11 checks, no finding; their 74 self-tests pass |
 | `fmt` | passes |
 | `lint` | no finding, natively and for `wasm32-unknown-unknown` |
 | `test` | 259 tests pass: core 61, backend 14, i18n 20, platform-cloudflare 52, ui 43, gateway 69 |
