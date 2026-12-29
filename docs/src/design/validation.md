@@ -658,6 +658,77 @@ the runtime's own answers, which are plain comparisons with the table.
   [security design](./security.md#what-the-tools-cannot-do).
 - Nothing here says what a hosted environment answers.
 
+## Run 7 — what the first changes can rest on (2026-12-29 and 2026-12-30)
+
+### Question
+
+[RFC 002](https://github.com/nabbisen/bevaring/blob/main/rfcs/proposed/002-changing-state-safely.md)
+proposes the first requests that change something. Its design rests on
+what a browser sends with a form, on what the local runtime hands to the
+Worker, and on what the local database does with a batch and with a
+trigger. Which of these are facts?
+
+### Method
+
+Three probes, none of which is part of the product. Each was thrown away
+afterwards; what it showed is below.
+
+- **The database, by its command-line tool** (2026-12-29): a migration
+  with triggers, and statements run one at a time, on a local database
+  of its own.
+- **A Worker written for the probe** (2026-12-30), started in the pinned
+  local runtime the way the tools start the product: it answers with the
+  head of the request it received, and runs batches on a local database
+  of its own.
+- **Two browsers** (2026-12-30), Chromium 159 and LibreWolf 162, each
+  without a window and with a new profile for every case. Two servers on
+  the loopback address served a page with a form that sends itself, and
+  wrote down the head of what arrived.
+
+### Results
+
+| # | Claim | Result |
+|---|---|---|
+| 75 | The local database accepts a migration that creates triggers. A trigger before `UPDATE` and one before `DELETE` refuse the statement, and the row is as it was. | **Proven** |
+| 76 | A batch returns one result for each of its statements, with the rows of the last. With an event that is inserted under the condition of its change, and a change that requires the event: for a record that can change, both happen and the last statement says 1; for the same request again, for a record that was changed already and for a record that does not exist, neither happens and it says 0. | **Proven**, through the runtime's interface for JavaScript |
+| 77 | A batch whose third statement breaks a rule of the schema fails as a whole: the row that its first statement inserted is not there. | **Proven**; claim 8 said the same of another batch |
+| 78 | `INSERT OR REPLACE` replaces a row in spite of a trigger that refuses `DELETE`. With a third trigger, before `INSERT`, that refuses an identifier which exists, the replacement is refused and the row is as it was. | **Proven**, both |
+| 79 | The local runtime hands the Worker the fields `Sec-Fetch-Site`, `Sec-Fetch-Mode`, `Sec-Fetch-Dest`, `Origin`, `Content-Type` and `Content-Length` as they were sent. A body that is sent in chunks arrives whole, and without a stated length. | **Proven** |
+| 80 | A form on a page that says `Referrer-Policy: no-referrer` posts to its own origin with `Origin: null` and without a referrer, and with `Sec-Fetch-Site: same-origin`. Without that policy, `Origin` names the origin. | **Proven**, in both browsers |
+| 81 | A form on a page of another port of the same host posts with `Sec-Fetch-Site: same-site`, and the browser sends a `SameSite=Lax` cookie of the server it posts to. A form on a page of another site (`localhost` posting to `127.0.0.1`) posts with `cross-site`, and without the cookie. | **Proven**, in both browsers |
+
+### Findings that shape the design
+
+1. **The `Origin` field cannot defend our forms.** The pages forbid a
+   referrer, and a browser then sends `Origin: null` with a form, also to
+   the page's own server. What the browser does say is
+   `Sec-Fetch-Site`.
+2. **A cookie is no proof of where a request comes from, on a loopback
+   address.** A page of another local server makes the browser post here
+   with the cookie. The cookie rule protects against another site and
+   not against another port.
+3. **Triggers against `UPDATE` and `DELETE` do not make a record
+   append-only.** A replacement goes past them. It takes a third
+   trigger, and a rule of the statement catalogue.
+4. **The outcome of a change can be read from the batch itself**, as its
+   last statement. No second request to the database is needed to know
+   whether a change happened.
+5. **A stated length is not there for every body.** A limit on the size
+   of a request has to count what is read.
+
+### Limits of this run
+
+- The local runtime and the local database only. Nothing here says what
+  a hosted database or the platform's network in front of a hosted
+  Worker does.
+- The batches ran through the runtime's interface for JavaScript. That
+  the interface for Rust returns the same is shown by the first unit of
+  RFC 002 that reaches the runtime.
+- Two browser engines, without a window, over plain HTTP on a loopback
+  address. WebKit was not observed. A form sent by a person's click
+  carries one more field, `Sec-Fetch-User`, which the forms of the probe
+  did not.
+
 ## Platform facts verified in documentation (2026-12-29)
 
 These are read from Cloudflare's documentation on the stated date. Limits

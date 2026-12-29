@@ -42,7 +42,7 @@ The fixed forms of an RFC, a handoff, a review request and a review are in
 
 ## Index
 
-The next free number is **002**.
+The next free number is **003**.
 
 ### Accepted
 
@@ -52,8 +52,12 @@ The next free number is **002**.
 
 ### Proposed
 
-None yet. The roadmap lists the RFCs that are planned for the next
-milestones; each is written when its milestone is next.
+| RFC | Title | Milestone | Waits for |
+|---|---|---|---|
+| [002](./proposed/002-changing-state-safely.md) | Changing state safely | 0.2.0 | The project owner's approval: it changes the security boundary |
+
+The roadmap lists the RFCs that are planned for the next milestones;
+each is written when its milestone is next.
 
 ### Done
 

@@ -168,6 +168,9 @@ account is visible and correctable.
    development sign-in; anti-forgery protection; the pattern for forms
    (validate, change, record, redirect); audit events written in the same
    atomic batch as the change. Everything after this depends on it.
+   Proposed as
+   [RFC 002](./rfcs/proposed/002-changing-state-safely.md), which waits
+   for the owner's approval.
 2. **Import of accounts and support tickets from CSV.** Upload, raw file
    kept in object storage, an ingestion job, asynchronous processing
    through a queue, normalization, deduplication, and a report of what
@@ -381,9 +384,8 @@ it is needed.
 
 ## What the owner is asked to decide now
 
-Milestone 0.2.0 is authorized, and its first RFC is being written. That
-RFC changes a security boundary, so it will need the owner's approval
-when it is proposed. Three things wait for the owner now:
+Milestone 0.2.0 is authorized, and its first RFC is proposed. Four
+things wait for the owner now:
 
 1. **The release of 0.1.0.** The owner agreed on 2026-12-29 to the
    release of the foundation after the owner's review. The architect
@@ -391,7 +393,14 @@ when it is proposed. Three things wait for the owner now:
    the commit the owner authorizes.
 2. **The amendments to milestone 0.2.0**, exit criteria 7 to 12 in its
    section: to confirm them, change them or strike them.
-3. **A measurement on the real platform before 0.4.0.** With workflow
+3. **RFC 002, "Changing state safely".** It changes a security boundary
+   and so needs the owner's approval before anybody implements it. It
+   also asks for one decision of its own. An accepted decision record
+   ([ADR 0007](./docs/src/adr/0007-authentication-by-openid-connect.md))
+   places the limit for the time a session is not used in 0.2.0; the RFC
+   recommends building it with real sign-in, in 0.4.0, and says what
+   each choice costs.
+4. **A measurement on the real platform before 0.4.0.** With workflow
    first, two milestones are designed on platform behaviour that only a
    hosted environment can show. A small probe would measure it while it
    can still shape the design of ingestion: a program of its own, not
@@ -410,3 +419,4 @@ named there.
 | 2026-12-29 | The order of the milestones is decided: workflow first (DEC-18). Milestone 0.2.0 is authorized. The release of 0.1.0 is agreed, after review. One shared database is accepted for the milestones before the pilot (DEC-03). The documentation is published as a site from 0.2.0 on. | The project owner |
 | 2026-12-29 | The decisions were checked against the project's rules, and what they need was written into the milestones. 0.2.0, which is authorized: exit criteria 7 to 11 as proposed amendments (the controls of requests that change something, the limits of an import, the notice of an environment without real sign-in, the documentation site). The proposed milestones: 0.4.0 holds no real customer data; 0.5.0 decides the placement of tenant data again, with its evidence; quotas per tenant after the pilot. | Proposed by the architect. Not authorized yet. |
 | 2026-12-30 | Before the release of 0.1.0, the foundation was audited for security and its pages were looked at in a browser; what was found is corrected and recorded as Runs 5 and 6 of the validation record. 0.2.0: exit criterion 12 as a proposed amendment (a gate that lays the pages out). The owner raised whether Bevaring should run on a second platform or be self-hosted; it is recorded as DEC-20, with the point at which it has to be decided. | The corrections are the architect's. The amendment is proposed and not authorized yet. |
+| 2026-12-30 | RFC 002 is proposed for scope item 1 of 0.2.0. Its design was read by an automated reader that did not write it, and what the design rests on was measured (validation record, Run 7). It waits for the owner's approval | Proposal; not yet authorized |
