@@ -1,0 +1,4 @@
+# A released migration is held to its checksum
+# (tools/released-migrations.toml), so its bytes are the same in every
+# working copy, whatever the line endings of the system.
+migrations/*.sql text eol=lf

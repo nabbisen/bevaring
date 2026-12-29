@@ -14,7 +14,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from unittest import mock
 
-from . import book, capabilities, contrast, dependencies, files, hygiene, layout, links, rfcs, sql, versions
+from . import book, capabilities, contrast, dependencies, files, hygiene, layout, links, rfcs, sql, versions, workflows
 from .files import without_comments
 
 
@@ -115,6 +115,58 @@ class Sql(unittest.TestCase):
         self.assertTrue(sql.MIGRATION_NAME.match("0001_foundation.sql"))
         self.assertIsNone(sql.MIGRATION_NAME.match("1_foundation.sql"))
         self.assertIsNone(sql.MIGRATION_NAME.match("0001-Foundation.sql"))
+
+    FIRST = b"CREATE TABLE a (b TEXT) STRICT;\n"
+    SECOND = b"CREATE TABLE c (d TEXT) STRICT;\n"
+
+    def released(self, present: dict[str, bytes], released: dict[str, object]) -> list[str]:
+        return sql.released_findings(present, released)
+
+    def test_released_migrations_that_are_unchanged_pass(self) -> None:
+        present = {"0001_first.sql": self.FIRST, "0002_second.sql": self.SECOND}
+        self.assertEqual(self.released(present, {}), [])
+        self.assertEqual(self.released(present, {"0001_first.sql": sql.checksum(self.FIRST)}), [])
+        both = {"0001_first.sql": sql.checksum(self.FIRST), "0002_second.sql": sql.checksum(self.SECOND)}
+        self.assertEqual(self.released(present, both), [])
+
+    def test_a_changed_released_migration_is_found(self) -> None:
+        released = {"0001_first.sql": sql.checksum(self.FIRST)}
+        for changed in (self.FIRST + b"-- a remark\n", self.FIRST.replace(b"\n", b"\r\n"), b""):
+            findings = self.released({"0001_first.sql": changed}, released)
+            self.assertEqual(len(findings), 1, changed)
+            self.assertIn("was changed", findings[0])
+
+    def test_a_removed_or_renamed_released_migration_is_found(self) -> None:
+        released = {"0001_first.sql": sql.checksum(self.FIRST)}
+        for present in ({}, {"0001_start.sql": self.FIRST}):
+            findings = self.released(present, released)
+            self.assertEqual(len(findings), 1, present)
+            self.assertIn("missing or was renamed", findings[0])
+
+    def test_a_migration_in_front_of_a_released_one_is_found(self) -> None:
+        present = {"0001_first.sql": self.FIRST, "0002_second.sql": self.SECOND}
+        findings = self.released(present, {"0002_second.sql": sql.checksum(self.SECOND)})
+        self.assertEqual(len(findings), 1)
+        self.assertIn("comes before the released 0002_second.sql", findings[0])
+
+    def test_a_checksum_that_is_none_is_found(self) -> None:
+        present = {"0001_first.sql": self.FIRST}
+        for wrong in ("", "abc", sql.checksum(self.FIRST).upper(), sql.checksum(self.FIRST) + "0", 1):
+            findings = self.released(present, {"0001_first.sql": wrong})
+            self.assertEqual(len(findings), 1, wrong)
+            self.assertIn("is not a SHA-256", findings[0])
+
+    def test_a_list_of_released_migrations_that_cannot_be_read_is_a_finding(self) -> None:
+        entry = f'"0001_first.sql" = "{sql.checksum(self.FIRST)}"\n'
+        with tree({sql.RELEASED: f"[released]\n{entry}"}) as root:
+            self.assertEqual(sql.released_migrations(root), ({"0001_first.sql": sql.checksum(self.FIRST)}, []))
+        with tree({sql.RELEASED: "[released]\n"}) as root:
+            self.assertEqual(sql.released_migrations(root), ({}, []))
+        for content in (None, "", entry, "[released\n", 'released = "none"\n'):
+            with tree({} if content is None else {sql.RELEASED: content}) as root:
+                released, findings = sql.released_migrations(root)
+                self.assertEqual(released, {}, content)
+                self.assertEqual(len(findings), 1, content)
 
 
 # The access module, reduced to what the check reads.
@@ -365,6 +417,60 @@ class Links(unittest.TestCase):
             self.assertTrue(links.EXTERNAL.match(target), target)
         self.assertIsNone(links.EXTERNAL.match("./docs/a.md"))
 
+    FORGE = "https://forge.example/owner/name"
+
+    def link_findings(self, target: str) -> list[str]:
+        """The findings for a page of the book that links `target`."""
+        pages = {
+            "docs/src/page.md": f"# Page\n\nSee [it]({target}).\n",
+            "docs/src/other.md": "# Other\n\n## A part\n",
+            "ROADMAP.md": "# Roadmap\n\n## The order\n",
+            "rfcs/done/001-first.md": "# First\n",
+        }
+        with tree(pages) as root:
+            page = root / "docs/src/page.md"
+            return links.link_findings(page, page.read_text(encoding="utf-8"), root, self.FORGE)
+
+    def test_the_address_of_the_repository_is_known(self) -> None:
+        self.assertTrue(links.repository_address().startswith("https://"))
+        self.assertFalse(links.repository_address().endswith("/"))
+
+    def test_a_relative_link_is_followed(self) -> None:
+        self.assertEqual(self.link_findings("./other.md#a-part"), [])
+        self.assertEqual(len(self.link_findings("./missing.md")), 1)
+        self.assertEqual(len(self.link_findings("./other.md#no-such-part")), 1)
+        self.assertEqual(len(self.link_findings("../../../outside.md")), 1)
+
+    def test_a_link_into_the_repository_by_its_address_is_followed(self) -> None:
+        for target in (
+            f"{self.FORGE}/blob/main/ROADMAP.md",
+            f"{self.FORGE}/blob/main/ROADMAP.md#the-order",
+            f"{self.FORGE}/blob/main/rfcs/done/001-first.md",
+            f"{self.FORGE}/blob/main/ROADMAP.md?plain=1",
+            f"{self.FORGE}/tree/main/rfcs/done",
+        ):
+            self.assertEqual(self.link_findings(target), [], target)
+        for target, finding in (
+            (f"{self.FORGE}/blob/main/rfcs/accepted/001-first.md", "leads to no file"),
+            (f"{self.FORGE}/blob/main/ROADMAP.md#the-disorder", "names no heading"),
+            (f"{self.FORGE}/tree/main/rfcs/accepted", "leads to no file"),
+            (f"{self.FORGE}/blob/main/../outside.md", "leads to no file"),
+        ):
+            findings = self.link_findings(target)
+            self.assertEqual(len(findings), 1, target)
+            self.assertIn(finding, findings[0])
+
+    def test_the_other_addresses_of_the_forge_are_another_site(self) -> None:
+        for target in (
+            self.FORGE,
+            f"{self.FORGE}/releases/tag/1.0.0",
+            f"{self.FORGE}/blob/1.0.0/missing.md",
+            f"{self.FORGE}/actions/workflows/ci.yml",
+            "https://forge.example/owner/other/blob/main/missing.md",
+        ):
+            self.assertIsNone(links.in_repository(target, self.FORGE), target)
+            self.assertEqual(self.link_findings(target), [], target)
+
 
 class Dependencies(unittest.TestCase):
     @staticmethod
@@ -422,18 +528,21 @@ class Dependencies(unittest.TestCase):
 class Versions(unittest.TestCase):
     COMMIT = "0123456789abcdef0123456789abcdef01234567"
 
-    def test_a_pinned_workflow_passes(self) -> None:
-        content = f"- uses: actions/checkout@{self.COMMIT} # v1\n  with:\n    node-version: \"1.2.3\"\n"
-        self.assertEqual(versions.workflow_findings(content, "1.2.3"), [])
-
-    def test_a_tag_or_a_short_hash_is_not_a_pin(self) -> None:
-        for reference in ("v7", "main", self.COMMIT[:12]):
-            content = f"- uses: actions/checkout@{reference}\n  node-version: 1.2.3\n"
-            self.assertEqual(len(versions.workflow_findings(content, "1.2.3")), 1, reference)
+    def test_the_pinned_node_version_passes(self) -> None:
+        for content in ('node-version: "1.2.3"\n', "node-version: 1.2.3\n", "node-version: '1.2.3'\n"):
+            self.assertEqual(versions.workflow_findings(versions.WORKFLOW, content, "1.2.3"), [], content)
 
     def test_another_node_version_is_found(self) -> None:
-        self.assertEqual(len(versions.workflow_findings("node-version: 1.2.4\n", "1.2.3")), 1)
-        self.assertEqual(len(versions.workflow_findings("steps: []\n", "1.2.3")), 1)
+        for content in ("node-version: 1.2.4\n", 'node-version: "1.2"\n', "node-version: lts/*\n", "steps: []\n"):
+            self.assertEqual(len(versions.workflow_findings(versions.WORKFLOW, content, "1.2.3")), 1, content)
+
+    def test_every_workflow_that_states_a_node_version_states_the_pinned_one(self) -> None:
+        other = f"{versions.WORKFLOWS}/other.yml"
+        self.assertEqual(versions.workflow_findings(other, "steps: []\n", "1.2.3"), [])
+        self.assertEqual(versions.workflow_findings(other, "node-version: 1.2.3\n", "1.2.3"), [])
+        self.assertEqual(len(versions.workflow_findings(other, "node-version: 1.2.4\n", "1.2.3")), 1)
+        two = "node-version: 1.2.3\nnode-version: 1.2.4\n"
+        self.assertEqual(len(versions.workflow_findings(other, two, "1.2.3")), 1)
 
     def test_a_changed_pin_is_found_wherever_it_is_repeated(self) -> None:
         load = versions.load_toml
@@ -462,7 +571,107 @@ class Versions(unittest.TestCase):
             f"{versions.WORKFLOW}: node-version",
         ):
             self.assertTrue(any(finding.startswith(place) for finding in findings), place)
-        self.assertEqual(len(findings), 10)
+        # Nine places outside the workflows, and every workflow that states a version.
+        self.assertEqual(len([finding for finding in findings if not finding.startswith(versions.WORKFLOWS)]), 9)
+
+
+class Workflows(unittest.TestCase):
+    COMMIT = "0123456789abcdef0123456789abcdef01234567"
+    READ = {"contents": "read"}
+
+    def workflow(self, *, uses: str | None = None, permissions: str = "permissions:\n  contents: read\n", on: str = "push") -> str:
+        uses = uses or f"actions/checkout@{self.COMMIT}"
+        return (
+            f"name: Example\non:\n  {on}:\n\n# What the workflow may touch.\n{permissions}\n"
+            f"jobs:\n  job:\n    runs-on: example\n    steps:\n      - name: Check out\n        uses: {uses} # v1.2.3\n"
+        )
+
+    def findings(self, content: str, allowed: dict[str, str] | None = READ) -> list[str]:
+        return workflows.workflow_findings(".github/workflows/example.yml", content, allowed)
+
+    def test_a_pinned_workflow_with_its_listed_permissions_passes(self) -> None:
+        self.assertEqual(self.findings(self.workflow()), [])
+        pages = "permissions:\n  contents: read\n  pages: write # to publish\n\n  id-token: write\n"
+        allowed = {"contents": "read", "pages": "write", "id-token": "write"}
+        self.assertEqual(self.findings(self.workflow(permissions=pages), allowed), [])
+
+    def test_a_tag_a_branch_or_a_short_hash_is_not_a_pin(self) -> None:
+        for reference in ("v7", "main", self.COMMIT[:12], self.COMMIT.upper()):
+            findings = self.findings(self.workflow(uses=f"actions/checkout@{reference}"))
+            self.assertEqual(len(findings), 1, reference)
+            self.assertIn("not pinned", findings[0])
+        for uses in ("./.github/actions/local", "docker://example/image:1", "actions/checkout"):
+            self.assertEqual(len(self.findings(self.workflow(uses=uses))), 1, uses)
+
+    def test_an_action_in_a_comment_is_not_an_action(self) -> None:
+        content = self.workflow() + "      # - uses: actions/checkout@v1\n"
+        self.assertEqual(self.findings(content), [])
+
+    def test_a_reusable_workflow_is_pinned_too(self) -> None:
+        job = f"\n  other:\n    uses: owner/name/.github/workflows/shared.yml@{self.COMMIT}\n"
+        self.assertEqual(self.findings(self.workflow() + job), [])
+        job = "\n  other:\n    uses: owner/name/.github/workflows/shared.yml@main\n"
+        self.assertEqual(len(self.findings(self.workflow() + job)), 1)
+
+    def test_other_permissions_than_the_listed_ones_are_found(self) -> None:
+        for permissions in (
+            "permissions:\n  contents: write\n",
+            "permissions:\n  contents: read\n  pages: write\n",
+            "permissions: write-all\n",
+            "permissions: read-all\n",
+            "permissions: {}\n",
+            "permissions:\n  contents: read\n  contents: read\n",
+            "permissions:\n  - contents\n",
+            "",
+        ):
+            findings = self.findings(self.workflow(permissions=permissions))
+            self.assertEqual(len(findings), 1, permissions)
+            self.assertIn("permissions", findings[0])
+
+    def test_a_workflow_that_is_not_listed_is_found(self) -> None:
+        findings = self.findings(self.workflow(), None)
+        self.assertEqual(len(findings), 1)
+        self.assertIn("not in the list of permissions", findings[0])
+
+    def test_permissions_of_a_job_are_found(self) -> None:
+        content = self.workflow() + "    permissions:\n      contents: write\n"
+        findings = self.findings(content)
+        self.assertEqual(len(findings), 1)
+        self.assertIn("not for a job", findings[0])
+
+    def test_permissions_stated_twice_are_found(self) -> None:
+        content = self.workflow() + "permissions:\n  contents: write\n"
+        self.assertEqual(len(self.findings(content)), 1)
+
+    def test_an_event_that_hands_out_the_token_is_found(self) -> None:
+        for event in workflows.FORBIDDEN_EVENTS:
+            findings = self.findings(self.workflow(on=event))
+            self.assertEqual(len(findings), 1, event)
+            self.assertIn(event, findings[0])
+        self.assertEqual(self.findings(self.workflow(on="pull_request")), [])
+
+    def test_every_file_of_the_directory_is_judged(self) -> None:
+        ci = self.workflow()
+        with tree({".github/workflows/ci.yml": ci}) as root:
+            self.assertEqual(workflows.check(root), [])
+        with tree({".github/workflows/ci.yml": ci, ".github/workflows/publish.yaml": ci}) as root:
+            findings = workflows.check(root)
+            self.assertEqual(len(findings), 1)
+            self.assertIn("publish.yaml: the workflow is not in the list", findings[0])
+        with tree({".github/workflows/ci.yml": ci, ".github/workflows/notes.txt": "x"}) as root:
+            self.assertEqual(len(workflows.check(root)), 1)
+        with tree({".github/dependabot.yml": "version: 2\n"}) as root:
+            findings = workflows.check(root)
+            self.assertEqual(len(findings), 1)
+            self.assertIn("ci.yml: the workflow is in the list of permissions and does not exist", findings[0])
+
+    def test_an_action_of_the_repository_is_pinned_too(self) -> None:
+        ci = self.workflow()
+        action = "runs:\n  using: composite\n  steps:\n    - uses: actions/checkout@v1\n"
+        with tree({".github/workflows/ci.yml": ci, ".github/actions/build/action.yml": action}) as root:
+            findings = workflows.check(root)
+            self.assertEqual(len(findings), 1)
+            self.assertIn(".github/actions/build/action.yml", findings[0])
 
 
 class Book(unittest.TestCase):

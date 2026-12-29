@@ -12,7 +12,9 @@ import tomllib
 
 from .files import ROOT
 
-WORKFLOW = ".github/workflows/ci.yml"
+WORKFLOWS = ".github/workflows"
+# The workflow that installs Node.js, and so has to state its version.
+WORKFLOW = f"{WORKFLOWS}/ci.yml"
 
 
 def load_toml(name: str) -> dict:
@@ -30,17 +32,17 @@ def locked(lock: dict, crate: str) -> list[str]:
     return sorted(package["version"] for package in lock["package"] if package["name"] == crate)
 
 
-def workflow_findings(content: str, node: str) -> list[str]:
-    """The findings for the text of the continuous integration workflow."""
-    findings = []
-    stated = re.search(r"node-version:\s*\"?([0-9.]+)\"?", content)
-    actual = stated.group(1) if stated else None
-    if actual != node:
-        findings.append(f"{WORKFLOW}: node-version: expected {node!r}, found {actual!r}")
-    for uses in re.findall(r"uses:\s*(\S+)", content):
-        if not re.fullmatch(r"[\w.-]+/[\w./-]+@[0-9a-f]{40}", uses):
-            findings.append(f"{WORKFLOW}: `{uses}` is not pinned by a full commit hash")
-    return findings
+def workflow_findings(name: str, content: str, node: str) -> list[str]:
+    """The findings for the Node.js version a workflow states.
+
+    Every version a workflow states is the pinned one, and the workflow
+    that installs Node.js states one. That its actions are pinned is the
+    business of the workflow check.
+    """
+    stated = re.findall(r"node-version:\s*[\"']?([^\s\"']+)", content)
+    if not stated and name == WORKFLOW:
+        return [f"{name}: node-version: expected {node!r}, found None"]
+    return [f"{name}: node-version: expected {node!r}, found {actual!r}" for actual in stated if actual != node]
 
 
 def check() -> list[str]:
@@ -77,9 +79,9 @@ def check() -> list[str]:
     wrangler = load_jsonc("wrangler.jsonc")
     same(wrangler["compatibility_date"], cloudflare["compatibility-date"], "wrangler.jsonc: compatibility_date")
 
-    workflow = ROOT / WORKFLOW
-    if not workflow.is_file():
+    if not (ROOT / WORKFLOW).is_file():
         findings.append(f"{WORKFLOW}: the workflow is missing")
-    else:
-        findings.extend(workflow_findings(workflow.read_text(encoding="utf-8"), pins["node"]["version"]))
+    for workflow in sorted((ROOT / WORKFLOWS).glob("*.y*ml")):
+        name = f"{WORKFLOWS}/{workflow.name}"
+        findings.extend(workflow_findings(name, workflow.read_text(encoding="utf-8"), pins["node"]["version"]))
     return findings

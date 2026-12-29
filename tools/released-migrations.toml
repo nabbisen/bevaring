@@ -1,0 +1,15 @@
+# The migrations that have been released, each with the SHA-256 of its file.
+#
+# A released migration is never edited: the schema changes by a new file
+# (ADR 0010). The `policy` gate compares every file named here with its
+# checksum, and refuses a migration that is not released in front of one
+# that is.
+#
+# The commit that prepares a release adds one line for every migration it
+# ships: the name of the file, and the checksum that
+# `sha256sum migrations/NNNN_name.sql` prints for it. A line that is wrong
+# fails the gate at once. An entry is never changed and never removed.
+#
+#     "0001_example.sql" = "0000000000000000000000000000000000000000000000000000000000000000"
+
+[released]

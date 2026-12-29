@@ -50,6 +50,10 @@ calendar; a date is given only where it is necessary and reasonable.
   release.
 - Without dates, nobody outside the project can plan against it. When
   that is needed, the date is added with its reason.
+- The promise of point 7 is held by a gate. The commit that prepares a
+  release records the checksum of every migration it ships, in
+  `tools/released-migrations.toml`, and from then on the `policy` gate
+  refuses a released migration that has changed.
 
 ## Alternatives considered
 
@@ -57,3 +61,8 @@ calendar; a date is given only where it is necessary and reasonable.
   it means for compatibility.
 - **Time-boxed iterations.** They would add a calendar that the owner
   explicitly does not want.
+
+## Corrections
+
+- **2026-12-29.** The last consequence was added when the gate for
+  point 7 was built, before the first release. The decision is unchanged.
