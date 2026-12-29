@@ -130,6 +130,8 @@ it:
 13. A log record holds no content of a request, and the key of
     development sign-in appears in no output of the server. *Pipeline
     tests; the end-to-end gate reads the real log.*
+14. The built module names no directory of the machine that built it.
+    *Release builds trim their paths; the `wasm` gate reads the module.*
 
 **Known limits of 0.1.0**, deliberate and recorded:
 
@@ -187,13 +189,13 @@ Measured on 2026-12-29 on the commit that completes this RFC:
 
 | Gate | Result |
 |---|---|
-| `policy` | 10 checks, no finding; their 52 self-tests pass |
+| `policy` | 10 checks, no finding; their 53 self-tests pass |
 | `fmt` | passes |
 | `lint` | no finding, natively and for `wasm32-unknown-unknown` |
 | `test` | 259 tests pass: core 61, backend 14, i18n 20, platform-cloudflare 52, ui 43, gateway 69 |
 | `docs` | the book builds with every link resolved; the API documentation builds without warning |
 | `deny` | passes, with two recorded exceptions for unmaintained crates that come with the pinned frameworks |
-| `wasm` | release module 751,956 bytes, 186,933 bytes compressed; the budget is 1,000,000 |
+| `wasm` | release module 743,009 bytes, 185,269 bytes compressed; the budget is 1,000,000. The module names no path of the machine that built it |
 | `e2e` | 1,584 checks in 7 runs against the built Worker in the local Workers runtime, all pass: 6 demonstration users, and one of them again on data received five days ago |
 
 A check that cannot fail protects nothing. Every policy check has

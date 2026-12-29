@@ -190,6 +190,11 @@ headers are in `public/_headers`.
 - **Built.** A value of the configuration is never printed. The types
   that hold the key show their kind and not their content, also in a
   debug dump.
+- **Built.** What is built is checked like what is committed. A compiler
+  writes the paths of its sources into a module, and with them the home
+  directory of whoever built it. A release build trims those paths, and
+  the `wasm` gate fails when the built module names the home directory
+  or the working copy of the machine that built it.
 - **Milestone 0.4.0:** hosted environments with their own resources and
   secrets, with nothing inherited between them.
 

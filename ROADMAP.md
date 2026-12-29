@@ -121,7 +121,7 @@ assessment and action; real sign-in; a hosted environment; AI.
 | 2 | A person can run the demonstration locally with two commands and read an explained signal in Japanese and English | Met: [quick start](./docs/src/guide/quick-start.md); `e2e` gate |
 | 3 | A member of one tenant cannot read another tenant's data by changing an address, and the refusal reveals nothing | Met: statement, pipeline and end-to-end tests |
 | 4 | Missing and stale data are shown as such, never as "no signal" | Met: domain, page and end-to-end tests; a result changes only when its data changes |
-| 5 | Every gate passes locally and in continuous integration | Met locally; see the release notes for the CI run |
+| 5 | Every gate passes locally and in continuous integration | Met: locally, and in continuous integration for the first commit of the milestone (2026-12-29). The badge of the [README](./README.md) shows the state of the trunk. |
 | 6 | The documentation lets a new developer build, run, test and extend the product | Met: [development guide](./docs/src/project/development.md) |
 | 7 | The foundation has been read by somebody who did not write it, and what was found is fixed | Met: a review before the first publication; its findings and their fixes are Run 3 of the [validation record](./docs/src/design/validation.md). It does not replace the independent security review before the pilot. |
 | 8 | The owner has reviewed the foundation | **Open** |

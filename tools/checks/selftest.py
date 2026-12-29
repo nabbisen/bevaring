@@ -310,6 +310,23 @@ class Hygiene(unittest.TestCase):
         self.assertEqual(hygiene.PRIVATE_DIRECTORY.count("-"), 1)
         self.assertTrue(hygiene.PRIVATE_DIRECTORY.startswith(".git"))
 
+    def test_a_module_that_names_a_place_of_the_machine_is_found(self) -> None:
+        home = Path("/home" + "/someone")
+        copy = home / "work" / "bevaring"
+        places = {"the home directory": home, "the working copy": copy}
+        registry = f"{home}/.cargo/registry/src/index/http-1.6.0/src/uri/authority.rs".encode()
+        own = f"{copy}/crates/gateway/src/auth.rs".encode()
+        self.assertEqual(hygiene.machine_places(b"\0asm" + registry + b"\0", places), ["the home directory"])
+        self.assertEqual(
+            hygiene.machine_places(b"\0asm" + own + b"\0", places), ["the home directory", "the working copy"]
+        )
+        # Trimmed paths, a name that only begins like the place, and a
+        # place that is the root of the file system are no finding.
+        trimmed = b"\0asm/cargo/registry/25cd/http-1.6.0/src/lib.rs\0crates/gateway/src/auth.rs\0/rustc/4fe8/library"
+        self.assertEqual(hygiene.machine_places(trimmed, places), [])
+        self.assertEqual(hygiene.machine_places(f"{home}-else/x.rs".encode(), places), [])
+        self.assertEqual(hygiene.machine_places(b"/cargo/registry/x.rs", {"the root": Path("/")}), [])
+
     def test_a_file_of_the_private_directory_is_found_wherever_it_lies(self) -> None:
         private = hygiene.PRIVATE_DIRECTORY
         for name in (f"{private}/tasks/note.md", f"docs/{private}/note.md"):

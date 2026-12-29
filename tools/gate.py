@@ -101,13 +101,23 @@ def gate_deny() -> None:
 
 
 def gate_wasm() -> None:
-    """The Worker builds for release and fits its size budget."""
+    """The Worker builds for release, fits its size budget and names no path of this machine."""
     dev.build(release=True)
     measured = dev.wasm_gzip_bytes()
     budget = common.versions()["budgets"]["wasm-gzip-bytes"]
     print(f"wasm: {dev.WASM.stat().st_size} bytes, {measured} compressed; the budget is {budget}")
     if measured > budget:
         raise Failed(f"the compressed module is {measured} bytes, over the budget of {budget}")
+    # What is built here is what would be deployed. The finding says which
+    # place is named and not its path: a log of this gate may be shared.
+    places = {"the home directory": Path.home(), "the working copy": ROOT}
+    named = checks.hygiene.machine_places(dev.WASM.read_bytes(), places)
+    if named:
+        raise Failed(
+            f"the module names {' and '.join(named)} of the machine that built it; "
+            "a release build trims its paths (`trim-paths` in Cargo.toml)"
+        )
+    print("wasm: the module names no path of this machine")
 
 
 def gate_e2e() -> None:

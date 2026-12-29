@@ -239,12 +239,22 @@ their answer. They are recorded here so that nobody looks for that code:
    named after the port. The same fact sets a limit that no cookie can
    lift: every server on `localhost` is sent the cookie. The security
    design states it.
+7. **A built module names the machine that built it, unless it is told
+   not to.** The first run of continuous integration built the same
+   commit to 751,184 bytes, where the machine of this record built
+   751,956. The difference was the length of the paths of the
+   dependencies' sources, which the compiler writes into the module: 48
+   of them held the home directory of whoever built it. A deployed module
+   would have carried that. Release builds now trim their paths, and the
+   `wasm` gate reads the built module and fails when it names the home
+   directory or the working copy. The gate was seen to fail without the
+   setting.
 
 ### Measurements
 
 | Measure | Value | Note |
 |---|---|---|
-| Release Wasm module | 752 KB (187 KB gzip) | 21 KB more than in Run 2, for sign-in by key and the answers to requests that cannot be read. The gate `wasm` holds the compressed size under a budget of 1,000 KB. |
+| Release Wasm module | 743 KB (185 KB gzip) | With trimmed paths. Before the paths were trimmed it was 752 KB (187 KB gzip) on the machine of this record: 21 KB more than in Run 2, for sign-in by key and the answers to requests that cannot be read. The gate `wasm` holds the compressed size under a budget of 1,000 KB. |
 | End-to-end assertions | 1,584 in seven runs | Six users, and one of them a second time on data that was received five days ago. Run 2 made 795. |
 
 ## Platform facts verified in documentation (2026-12-29)

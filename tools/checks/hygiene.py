@@ -5,6 +5,10 @@
   machine, no e-mail address of a real person, no credential.
 * Dependencies come from the public registries only.
 
+The same holds for what is built here and deployed: a built module names
+no directory of the machine that built it. `machine_places` is that rule,
+for the gate that builds the module.
+
 Addresses in examples and tests use the ranges that are reserved for
 documentation (RFC 5737, RFC 3849) and the reserved names `example`,
 `localhost`, `invalid` and `test` (RFC 2606).
@@ -17,6 +21,7 @@ import json
 import re
 import socket
 import tomllib
+from pathlib import Path
 
 from .files import ROOT, relative, repository_files, text
 
@@ -75,6 +80,25 @@ def lock_sources() -> list[str]:
         if resolved is not None and not resolved.startswith(NPM):
             findings.append(f"package-lock.json: {name} comes from {resolved}")
     return findings
+
+
+def machine_places(module: bytes, places: dict[str, Path]) -> list[str]:
+    """Which places of the building machine a built module names.
+
+    `places` maps what a place is called to its path. A compiler writes
+    the paths of its sources into what it builds, unless it is told to
+    trim them. A module that names the home directory of whoever built
+    it, or the working copy, carries that into a deployment.
+
+    Only a path into a place counts, and the root of the file system is
+    no place.
+    """
+    named = []
+    for what, place in places.items():
+        inside = place.as_posix().rstrip("/") + "/"
+        if len(Path(inside).parts) >= 2 and inside.encode() in module:
+            named.append(what)
+    return named
 
 
 def in_private_directory(name: str) -> bool:

@@ -25,7 +25,7 @@ by nobody.
    | `test` | Every unit, property and contract test passes |
    | `docs` | The book builds with every link resolved; the API documentation builds without warning |
    | `deny` | No dependency with a known vulnerability, an unlisted licence or an unknown source |
-   | `wasm` | The Worker builds for release within its size budget |
+   | `wasm` | The Worker builds for release within its size budget, and the built module names no path of the machine that built it |
    | `e2e` | The built Worker keeps its promises in the local Workers runtime |
 
 2. **Continuous integration runs the same program.** It adds nothing and

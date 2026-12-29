@@ -71,5 +71,8 @@ opt-level = "z"
 lto = true
 codegen-units = 1
 panic = "abort"
+# No path of the machine that builds: the module carries nobody's home
+# directory into a deployment. The `wasm` gate checks the built module.
+trim-paths = "all"
 # No `strip`: wasm-bindgen reads the target-features section, and wasm-opt
 # reduces the size afterwards. See the technical validation record.

@@ -66,3 +66,4 @@ demonstration data and must not hold real customer data.
   that cannot be read.
 - Log records contain no content of a request.
 - The local runtime is started without its own explorer of local data.
+- The built module names no directory of the machine that built it.
