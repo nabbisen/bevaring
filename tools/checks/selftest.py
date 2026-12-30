@@ -324,6 +324,88 @@ class Hygiene(unittest.TestCase):
             ]
             self.assertEqual(flagged, [], line)
 
+    # Three groups of a unique local address, made up. Every address that
+    # must be found is put together here, so that this file holds none.
+    GROUPS = ":".join(["fd5e", "91c4", "2a7b"])
+    DOCUMENTED = "2001:db8::1"
+    DOCUMENTED_IN_FULL = "2001:db8:0:0:0:0:0:1"
+
+    def test_ipv6_addresses_are_found(self) -> None:
+        g = self.GROUPS
+        eight = f"{g}:" + "1:2:3:4:5"
+        short = f"{g}::1"
+        link_local = "fe80::" + ":".join(["a1b2", "c3d4", "e5f6", "789"])
+        for line, expected in (
+            (f"host {eight} up", eight),
+            (short, short),
+            (short.upper(), short.upper()),
+            (link_local, link_local),
+            (f"[{short}]:443", short),
+            (f"{short}.443", short),
+            (f"at {short}.", short),
+            (f"at {short}...", short),
+            (f"{short}: the router", short),
+            # The `6` of the word belongs to the run, and the largest address is taken.
+            ("inet6:" + short, "6:" + short),
+            ("inet6:" + eight, eight),
+            ("iface:" + eight, eight),
+            (f"{eight}:eth0", eight),
+            (f"{short}%eth0", short),
+            (f"addr={short},", short),
+        ):
+            self.assertIn(expected, hygiene.foreign_addresses(line), line)
+
+    def test_forms_with_an_address_that_cannot_be_taken_apart_are_found(self) -> None:
+        for line in (
+            # The check knows no address that ends in an IPv4 address.
+            "::ffff:" + address(192, 0, 2, 1),
+            "::ffff:" + address(127, 0, 0, 1),
+            # A word that ends in a digit, without a space: where the
+            # address begins cannot be told.
+            "inet6:" + self.DOCUMENTED,
+            "inet6:" + self.DOCUMENTED_IN_FULL,
+            # A ninth group: one of the two parts of eight is not in the range.
+            self.DOCUMENTED_IN_FULL + ":" + "9",
+        ):
+            self.assertNotEqual(hygiene.foreign_addresses(line), [], line)
+
+    def test_what_is_no_address_of_a_machine_passes(self) -> None:
+        for line in (
+            self.DOCUMENTED,
+            self.DOCUMENTED_IN_FULL,
+            "0:0:0:0:0:0:0:1",
+            "std::fmt::Display",
+            "core::net::Ipv6Addr::LOCALHOST",
+            "crate::d1::D1",
+            "a::b",
+            "a::b::c",
+            "face::bad::add",
+            "12:30:45",
+            "1:2:3:4",
+            "2026-12-30T03:59:52Z",
+            "link " + ":".join(["3c", "7c", "3f", "12", "ab", "9e"]) + " up",
+            "items[1::2]",
+            "items[::2]",
+            f"[{self.DOCUMENTED}]:443",
+            f"src: {self.DOCUMENTED}",
+        ):
+            self.assertEqual(hygiene.foreign_addresses(line), [], line)
+
+    def test_an_address_with_two_colons_is_not_found(self) -> None:
+        # A limit that RFC 003 states: it cannot be told from a path.
+        self.assertEqual(hygiene.foreign_addresses("fe80::" + "1"), [])
+
+    def test_an_address_written_without_colons_is_not_found(self) -> None:
+        # A limit that RFC 003 states, as a name for a reverse lookup is.
+        name = ".".join(reversed(self.GROUPS.replace(":", ""))) + ".ip6.arpa"
+        self.assertEqual(hygiene.foreign_addresses(name), [])
+
+    def test_six_groups_and_an_ipv4_address_are_not_found(self) -> None:
+        # A limit that RFC 003 states: the run ends at the first dot, and
+        # seven groups without `::` are no address.
+        mixed = f"{self.GROUPS}:" + "1:2:3:" + address(192, 0, 2, 1)
+        self.assertEqual(hygiene.foreign_addresses(mixed), [])
+
     def test_hardware_addresses_are_found(self) -> None:
         self.assertTrue(hygiene.MAC.search("link " + ":".join(["3c", "7c", "3f", "12", "ab", "9e"]) + " up"))
         self.assertIsNone(hygiene.MAC.search("at 12:30:45 UTC"))

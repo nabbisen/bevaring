@@ -12,6 +12,11 @@ for the gate that builds the module.
 Addresses in examples and tests use the ranges that are reserved for
 documentation (RFC 5737, RFC 3849) and the reserved names `example`,
 `localhost`, `invalid` and `test` (RFC 2606).
+
+Three forms of an IPv6 address are not found, so that a path in Rust or a
+slice in Python is not taken for one: an address with two colons, an
+address written without colons, as in a reverse lookup, and an address of
+six groups and the four numbers of an IPv4 address.
 """
 
 from __future__ import annotations
@@ -30,6 +35,12 @@ PRIVATE_DIRECTORY = ".git-" + "exclude"
 
 HOME_PATH = re.compile(r"(?:/home/|/Users/|[A-Za-z]:\\Users\\)[A-Za-z0-9._-]+")
 IPV4 = re.compile(r"(?<![\w.])(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?![\w.]*\d)")
+# What may hold an IPv6 address: hexadecimal digits and colons.
+COLON_RUN = re.compile(r"[0-9A-Fa-f:]+")
+# Where one group of such a run ends: a colon that stands alone.
+SINGLE_COLON = re.compile(r"(?<!:):(?!:)")
+# With fewer colons an address cannot be told from a path or a slice.
+IPV6_COLONS = 3
 MAC = re.compile(r"(?<![0-9A-Fa-f:])(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}(?![0-9A-Fa-f:])")
 EMAIL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._%+-]*@(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}")
 CREDENTIALS = {
@@ -42,7 +53,16 @@ SECRET_FILES = re.compile(r"(^|/)(\.env(\..*)?|\.dev\.vars(\..*)?|credentials\.j
 
 DOCUMENTATION_NETWORKS = [
     ipaddress.ip_network(network)
-    for network in ("127.0.0.0/8", "0.0.0.0/32", "192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24")
+    for network in (
+        "127.0.0.0/8",
+        "0.0.0.0/32",
+        "192.0.2.0/24",
+        "198.51.100.0/24",
+        "203.0.113.0/24",
+        "::1/128",
+        "::/128",
+        "2001:db8::/32",
+    )
 ]
 RESERVED_DOMAINS = ("example", "invalid", "test", "localhost", "example.com", "example.org", "example.net")
 
@@ -60,6 +80,47 @@ def is_documentation_address(candidate: str) -> bool:
         # Not an address at all, for example a version number.
         return True
     return any(address in network for network in DOCUMENTATION_NETWORKS)
+
+
+def is_ipv6_address(candidate: str) -> bool:
+    try:
+        ipaddress.IPv6Address(candidate)
+    except ValueError:
+        return False
+    return True
+
+
+def ipv6_addresses(line: str) -> list[str]:
+    """The IPv6 addresses a line holds, with at least three colons each.
+
+    A run of digits and colons may hold more than an address: a word
+    before it that ends in a digit, a port or a name after it. So every
+    part of a run that is the run without some of its groups is tried, and
+    the largest ones that are addresses are taken.
+    """
+    addresses = []
+    for run in COLON_RUN.findall(line):
+        if run.count(":") < IPV6_COLONS:
+            continue
+        groups = SINGLE_COLON.split(run)
+        found = []
+        # The longest parts first, so that a part within one of them is known.
+        for length in range(len(groups), 0, -1):
+            for start in range(len(groups) - length + 1):
+                end = start + length
+                part = ":".join(groups[start:end])
+                if part.count(":") < IPV6_COLONS or not is_ipv6_address(part):
+                    continue
+                if not any(first <= start and end <= last for first, last, _ in found):
+                    found.append((start, end, part))
+        addresses.extend(part for _, _, part in sorted(found))
+    return addresses
+
+
+def foreign_addresses(line: str) -> list[str]:
+    """The addresses of a line that lie outside the ranges for documentation."""
+    addresses = [match.group(0) for match in IPV4.finditer(line)] + ipv6_addresses(line)
+    return [address for address in addresses if not is_documentation_address(address)]
 
 
 def is_reserved_mailbox(address: str) -> bool:
@@ -130,9 +191,8 @@ def check() -> list[str]:
                 findings.append(f"{where}: a path into a private working directory")
             if HOME_PATH.search(line):
                 findings.append(f"{where}: a home directory path")
-            for match in IPV4.finditer(line):
-                if not is_documentation_address(match.group(0)):
-                    findings.append(f"{where}: the address {match.group(0)} is not from a documentation range")
+            for address in foreign_addresses(line):
+                findings.append(f"{where}: the address {address} is not from a documentation range")
             if MAC.search(line):
                 findings.append(f"{where}: a hardware address")
             for match in EMAIL.finditer(line):
