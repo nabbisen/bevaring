@@ -222,7 +222,11 @@ The rules between the crates are in
 1. Add `migrations/NNNN_words.sql` with the next number. Declare the
    plane of every new table in a comment before it. A file that has been
    released stays as it is.
-2. Extend the statement catalogue and its tests.
+2. Extend the statement catalogue and its tests. A statement holds its
+   key if it is a sentence of the grammar written above the reader in
+   `crates/platform-cloudflare/src/sql/tests.rs` and passes the three
+   rules there. A form that the grammar does not have is added to it
+   with the reason why the key still holds, by a handoff that says so.
 3. Extend the demonstration data in `tools/seed.py` if the new records
    should be seen.
 

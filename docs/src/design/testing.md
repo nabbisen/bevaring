@@ -42,9 +42,12 @@ They carry the weight of tenant isolation, so they deserve a description.
   - **equivalence** — the store on SQL and the store in memory give the
     same answers to the same questions, so the use-case tests and the
     statement tests describe one behaviour.
-- A static test reads the catalogue itself: every data-plane statement
-  binds the tenant first and restricts every table by it, names its
-  columns, and never touches a table of the other plane.
+- Static tests read the catalogue itself. Each statement is read with a
+  grammar that holds its key, the tenant or the user, so that no
+  condition widens it ([Tenancy](./tenancy.md), layer 3); statements that
+  break each rule are tests too, and each is refused for that rule. A
+  data-plane statement also binds the tenant first, and every statement
+  names its columns and never touches a table of the other plane.
 
 ## Rules for tests
 
@@ -89,8 +92,9 @@ A check that always passes proves nothing.
 | Upgrade of an existing database by a new migration | There is one migration | The second migration (0.2.0) |
 | Use with a screen reader and with keyboard only, by a person | Needs a person and a plan | Pilot preparation (0.5.0) |
 | The layout of a page: that it fits a narrow window and breaks no word | No gate lays a page out. It was measured by hand in one browser engine ([validation record](./validation.md), Run 5) | A gate in 0.2.0 (exit criterion 12 of the roadmap); until then a look before every release |
-| A key that a statement widens again, by `OR`: the tenant in the data plane, the user in the directory | The tests that read the catalogue look for the key's text. The tests with two tenants catch such a statement of the data plane; for the directory this was not tried | [RFC 003](https://github.com/nabbisen/bevaring/blob/main/rfcs/accepted/003-the-foundation-after-its-first-reading.md) |
-| That a statement of the directory returns only what belongs to its user | The directory has no probe with two users, as the data plane has with two tenants. The tests of meaning state the memberships of each user of their fixture | Decided with the second unit of [RFC 002](https://github.com/nabbisen/bevaring/blob/main/rfcs/accepted/002-changing-state-safely.md), which adds statements there |
+| That SQLite reads every statement of the reader's grammar as the grammar does | The design argues it and does not prove it | The tests with two tenants. Before the reader was designed as it is, some six million statements that pass it were run on a database with rows of other tenants, and none returned one |
+| That the reader of a statement's key keeps it to the tables of its plane | It does not: to the reader, a statement of the data plane that reads the memberships of its tenant is sound | Another test of the same file holds it |
+| That a statement of the directory returns only what belongs to its user | The directory has no probe with two users, as the data plane has with two tenants. The tests of meaning state the memberships of each user of their fixture. The reader holds the key and the ties, not their meaning: a join of the memberships with themselves by the tenant reaches those of other members | A person at the review. A probe is decided with the second unit of [RFC 002](https://github.com/nabbisen/bevaring/blob/main/rfcs/accepted/002-changing-state-safely.md), which adds statements there |
 | SQL text in lower case outside the catalogue; a statement handed to the database by another call than `prepare` | The check looks for upper-case SQL and for that one call. For one line, the entry point of the Worker holds the database before the binder does | RFC 003 |
 | An IPv6 address of a real machine in a committed file | The check knows IPv4 addresses only | RFC 003 |
 | The contrast of a colour that is written by name or as a function, outside the variables of the stylesheet; of a variable that is defined outside the two blocks of the colour schemes; of a pair that a rule of the stylesheet sets and the list of the check does not hold | The check refuses a colour outside the variables only when it is written with `#`, reads the variables of the two blocks only, and computes a list of pairs that is kept by hand | RFC 003 |

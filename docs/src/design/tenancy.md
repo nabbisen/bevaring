@@ -79,12 +79,26 @@ All SQL lives in one catalogue of named statements in
 SQL.
 
 - Every data-plane statement binds the tenant as parameter `?1` and
-  restricts every table it touches by it. A test reads every statement
-  of the catalogue for that predicate. It looks for the predicate's
-  text, and does not yet see a condition that widens it again, such as
-  one joined by `OR`; the tests with two tenants, below, do. Closing
-  that is
-  [RFC 003](https://github.com/nabbisen/bevaring/blob/main/rfcs/accepted/003-the-foundation-after-its-first-reading.md).
+  restricts every table it touches by it.
+- A test reads every statement of the catalogue with a **grammar**: the
+  one form that the statements have, a `SELECT` of named columns from
+  tables joined by `JOIN … ON`, a `WHERE`, and at most an order and a
+  limit. A text that is not a sentence of the grammar is refused,
+  whatever it holds. Three rules follow, for the key of a statement,
+  which is `tenant_id` in the data plane and `user_id` in the directory:
+  - every table and column is one of the schema, a result has the name
+    of its column, and no alias is declared twice;
+  - the first test of `WHERE` is the key of the first table equal to
+    `?1`;
+  - the first test of every `ON` ties the joined table to the first
+    table, by a column of the same name on both sides that ends in
+    `_id`. In the data plane that column is the tenant.
+- A test has one operator, and `OR` stands only inside parentheses, so
+  nothing widens the key or a tie. That is an argument about how SQLite
+  reads such a sentence, not a proof; the tests with two tenants, below,
+  stay. For the directory the reader holds less: the rows are those of
+  the user and what is tied to them, and a person reads whether the user
+  may see all of that.
 - The same statements run in two places: on D1 inside the Worker, and on
   SQLite in native tests, against the same migration files. The native
   tests fill **two tenants**, which share identifiers on purpose, and
