@@ -49,7 +49,7 @@ The next free number is **004**.
 | RFC | Title | Milestone | Implementation |
 |---|---|---|---|
 | [002](./accepted/002-changing-state-safely.md) | Changing state safely | 0.2.0 | By the development team, in four units: [the handoffs](./handoffs/002-changing-state-safely/README.md) |
-| [003](./accepted/003-the-foundation-after-its-first-reading.md) | The foundation after its first reading | 0.2.0 | By the development team, in one unit, after the first unit of RFC 002: [the handoff](./handoffs/003-the-foundation-after-its-first-reading/README.md) |
+| [003](./accepted/003-the-foundation-after-its-first-reading.md) | The foundation after its first reading | 0.2.0 | Built by the development team in one unit, approved on 2026-12-30; it moves to `done/` with the release that ships it: [the handoff](./handoffs/003-the-foundation-after-its-first-reading/README.md) |
 
 ### Proposed
 

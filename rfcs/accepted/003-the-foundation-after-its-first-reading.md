@@ -263,7 +263,9 @@ check reads that style and refuses what leaves it:
 
 - **The stylesheet is rules and `@media` blocks.** No other at-rule, no
   rule inside a rule, no backslash, no quote in a comment, and no
-  comment sign and no line break in a text. An `@import` would bring a file that the
+  comment sign and no line break in a text, no `url(` without quotes
+  that holds what the check would read as a comment or a text, and
+  nothing that does not end or match. An `@import` would bring a file that the
   check never reads, and the others are ways to make the check and a
   browser read two different stylesheets.
 - **A variable is defined only in the two blocks of the colour
@@ -330,7 +332,7 @@ After this RFC, and written into the documents by its unit:
 | The reader of the catalogue | That a directory statement returns only what its user may see: it holds the key and the ties, not their meaning. A join of the memberships with themselves by the tenant reaches the memberships of the other members | The tests of meaning of the store, which state the memberships of each user of their fixture exactly; a person at the review |
 | Who reaches the database | What JavaScript reflection can take from the environment. The entry point holds the environment, reads its settings that way already, and could reach the database so | The environment enters the product in one function of one file, read at every review of it |
 | Who reaches the database | What the binder itself does with its database | The binder is one short file; the search for SQL text reads it too |
-| The search for SQL text | A statement that is put together from pieces, written with escapes, or read from another file; a kind of statement that is not listed, such as `attach` | The structure of point 2 |
+| The search for SQL text | A statement that is put together from pieces, written with escapes (`"select a\nfrom t"` is not found), or read from another file; a kind of statement that is not listed, such as `attach` | The structure of point 2 |
 | The hygiene check | An IPv6 address with two colons; an address written without colons, as in a reverse lookup; an address of six groups and the four numbers of an IPv4 address | A person at the review |
 | The contrast check | Whether a text stands on the background it is paired with. A rule that sets only the text colour takes its background from an element around it, and no check here knows the cascade | A person at the review of a change to the stylesheet |
 | The contrast check | A property that changes or sets a colour and is not among those named | A person at the review |
@@ -424,9 +426,16 @@ found none. That nothing is left to find is not shown by a reading that
 finds nothing; what speaks for the fourth form is that it is closed,
 where the three before it were open. The tests with two tenants stay.
 
-Nothing of this is a test of the repository yet. The unit writes the
-tests; these runs show that the rules can be held and that today's
-files pass them.
+None of these runs is a test of the repository. They showed that the
+rules can be held and that the files of that day pass them.
+
+**As built.** Unit 003-01 built the five points in five commits, the
+last `37dee8e`, and was approved on 2026-12-30. The rules above are
+now tests of the statement catalogue and self-tests of the checks, and
+each planted defect of the handoff was seen to fail what it names. The
+team found one more way to make the check of the stylesheet and a
+browser read two stylesheets, a `url(` without quotes that holds a
+comment sign, and closed it; the sentence is in point 4.
 
 ## Security, privacy and tenancy
 

@@ -492,6 +492,14 @@ The selector is exactly `:root`.
 | 5 | **The text colour and the background.** The value of `color` is exactly `var(--name)` or `inherit`. The value of `background` and of `background-color` is exactly `var(--name)`, `transparent`, `none` or `inherit`. A rule declares `color` at most once, and a background at most once | Any other value, also a variable with something beside it, and also a system colour in the block for forced colours; a second declaration of either in one rule; and a rule that declares `color` and a background, each as a variable, whose pair is not in `TEXT_PAIRS` |
 | 6 | **Nothing changes a colour afterwards.** | A property that is not written in lower case; the properties `opacity`, `filter`, `backdrop-filter`, `mix-blend-mode`, `background-blend-mode` and `all`; a property that begins with `-`, other than `-webkit-text-size-adjust` |
 
+- **Added after the review, on 2026-12-30.** Rule 1 also refuses what
+  the check cannot read as a browser does, and the team found the first
+  of these: a `url(` without quotes that holds `/*`, a quote, a
+  bracket, a brace, a `;` or a line break, because a browser reads such
+  a `url(` in one piece and the check would open a comment in it; a
+  bracket or a brace that matches nothing; a comment or a text that
+  does not end; a declaration without a colon; and text or a `;`
+  outside a rule.
 - A word is a run of letters and `-` that holds a letter and that no
   letter, digit, `-` or `_` touches. The `-` of `calc(100% - 2rem)` is
   no word. The property `background` is not the system colour
@@ -706,8 +714,8 @@ are the architect's and are not changed by this unit.
 5. The `e2e` gate passes with the number of checks it had before the
    unit, or more.
 6. The hygiene check finds each address of the left column of part 3
-   and none of the right column, and a self-test states each of the two
-   limits.
+   and none of the right column, and a self-test states each of the
+   three limits.
 7. The contrast check refuses each example of part 4 by the rule it is
    filed under, the first that refuses it, refuses none that must pass, and has no finding on the
    stylesheet of `main`.

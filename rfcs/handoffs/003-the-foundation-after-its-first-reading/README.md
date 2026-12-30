@@ -8,7 +8,7 @@ The RFC is the design and is binding. It has one unit.
 
 | Unit | Handoff | Depends on | State |
 |---|---|---|---|
-| 003-01 | [Checks that hold what they say](./01-checks-that-hold-what-they-say.md) | 002-01 | **Ready.** Unit 002-01 is accepted. The architect read this handoff against `main` at `ccdefe2` on 2026-12-30 and changed parts 4 and 5 for what that unit built |
+| 003-01 | [Checks that hold what they say](./01-checks-that-hold-what-they-say.md) | 002-01 | **Approved** on 2026-12-30 in its first round, as built at `37dee8e` |
 
 Its place among the units of the milestone: after
 [002-01](../002-changing-state-safely/README.md) and before 002-02,
