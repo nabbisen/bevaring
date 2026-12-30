@@ -267,8 +267,8 @@ handoff.)
   of its own; an independent reading of the design did so. This is a
   correction of
   [ADR 0015](../../docs/src/adr/0015-a-change-and-its-audit-event-are-one-batch.md),
-  proposed there, and it waits for the owner's confirmation. A fifth
-  kind of statement joins the four of the rules below: *new*.
+  which the owner confirmed on 2026-12-30. A fifth kind of statement
+  joins the four of the rules below: *new*.
 
 **The audit record of the control plane**, `directory_audit_event`:
 

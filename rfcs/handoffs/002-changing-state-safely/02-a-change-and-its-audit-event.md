@@ -4,10 +4,9 @@
 **Unit.** `002-02`: U2 of the RFC.
 **Depends on.** Unit 003-01. The reader of a statement's key, which it
 built, is extended here and not loosened.
-**Waits for.** The owner's confirmation of the correction of
+**Builds on.** The correction of
 [ADR 0015](../../../docs/src/adr/0015-a-change-and-its-audit-event-are-one-batch.md#corrections)
-of 2026-12-30, on which part 4 builds. Do not start before the table of
-the [units](./README.md) says that it is handed over.
+of 2026-12-30, which the owner confirmed on that day: part 4.
 
 ## Purpose
 

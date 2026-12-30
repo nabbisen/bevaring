@@ -87,7 +87,8 @@ own form in its own RFC, under points 1, 3 and 6.
 
 ## Corrections
 
-- **2026-12-30, proposed; it waits for the owner's confirmation.** Point
+- **2026-12-30. The project owner confirmed this correction on the same
+  day**, before anything of it was built. Point
   3 says that a statement changes rows only where the event of this
   batch exists. As the statements were first written, they asked
   whether *an event with the identifier of this batch* exists. That is
