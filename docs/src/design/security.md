@@ -96,6 +96,13 @@ Decided in [ADR 0007](../adr/0007-authentication-by-openid-connect.md).
   directory on every request. A user who is not active there is not
   signed in; the page says so to the holder of the key and to nobody
   else.
+- **Built**, for milestone 0.2.0: every page says first that the
+  environment is for demonstration, that sign-in here does not protect
+  data as a real service does, and that real customer data must not be
+  entered. The function that renders every page in `bevaring-ui` puts
+  the notice there without a condition; its page tests and the `e2e`
+  gate hold that no page is without it. It stays for as long as an
+  environment has no real sign-in.
 - **Milestone 0.2.0:** sessions on the server, begun by development
   sign-in, with the first request that changes something.
 - **Milestone 0.4.0:** sign-in through OpenID Connect, which then begins
@@ -472,7 +479,6 @@ environment is built (milestone 0.4.0).
 | Control | Arrives with |
 |---|---|
 | Sessions, anti-forgery tokens, input validation for forms | 0.2.0 |
-| A notice on every page that the environment is for demonstration, for as long as it has no real sign-in | **Built** for 0.2.0 (exit criterion 10 of the roadmap): the function that renders every page in `bevaring-ui` puts it first. Its page tests and the `e2e` gate hold that no page is without it |
 | Audit events | 0.2.0 |
 | Limits of an import: size, rows, kind of file | 0.2.0 |
 | Webhook verification | the first connector (0.5.0) |

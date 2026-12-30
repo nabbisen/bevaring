@@ -201,6 +201,16 @@ page has the notice, and the two places prove the words.
 | Planted defects, one at a time, each restored | (a) the notice conditional on `frame.signed_in_as`, so that the refusal loses it; (b) nothing between the two sentences in English; (c) a space between them in Japanese; (d) one word of a sentence changed in the catalogue | (a) a test of `bevaring-ui` and the `e2e` gate fail; (b) and (c) the check of point 5 and the `e2e` gate fail; (d) `document/tests.rs` and the `e2e` gate fail. Record the failing checks in the review request |
 | By hand | Pictures of the start page, the account list, one account page and the refusal without sign-in; in both languages; at the widths 320, 640, 1024 and 1280 pixels; in the light and the dark scheme at 320 and 1280; and the print preview of one page | The page does not scroll sideways, no word of the notice is broken, the notice is readable, and paper carries it |
 
+**Corrected after the review, on 2026-12-30.** The row of planted
+defects above expects the check of point 5 to fail for (b) and (c).
+It cannot: by points 5 and 7 that check takes what stands between two
+sentences from the catalogue, so a wrong value there changes the page
+and the expectation together. The team found it. What fails for (b)
+and (c) in the catalogue is the test of `between_sentences`, the test
+of `document/tests.rs` with the words written out, and the `e2e` gate;
+the check of point 5 fails when the view joins the texts wrongly. Both
+were planted and seen.
+
 ## Documentation updates
 
 - `docs/src/design/ui.md`, "The frame of every page": the notice is

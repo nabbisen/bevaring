@@ -34,7 +34,10 @@ hold.
 - **The five parts may be five commits**, in any order. Part 5 is the
   only one that needs unit 002-01.
 
-What is there today, as read in the code at commit `708066c`:
+What is there today, as read in the code at commit `708066c`, and
+read again at `ccdefe2`, which is unit 002-01 on `main`. That unit
+changed none of the rows for parts 1 to 3; for parts 4 and 5 see
+there:
 
 | Part | Where | What it does today |
 |---|---|---|
@@ -505,12 +508,14 @@ The selector is exactly `:root`.
 - An example below is filed under the first rule, in the order 1 to 6,
   that refuses it.
 
-**If rule 5 refuses the stylesheet of `main`.** Unit 002-01 adds the
-notice of the environment, with the text `--bg` on the background
-`--fg`. When its rule declares both, the pair `("bg", "fg")` is not in
-the list. Add it to `TEXT_PAIRS`: it has the ratio of its reverse,
-which is there. Say so in the review request. Any other refusal of the
-stylesheet of `main`, by any rule, is a question to the architect.
+**Rule 5 refuses one rule of the stylesheet of `main`, and that is
+expected.** Unit 002-01 added the notice of the environment: the rule
+`.environment` declares the text `--bg` on the background `--fg`, and
+the pair `("bg", "fg")` is not in the list. Add it to `TEXT_PAIRS`: it
+has the ratio of its reverse, which is there. Read at `ccdefe2`, that
+is the only thing in the stylesheet that the six rules refuse. Any
+other refusal of the stylesheet of `main`, by any rule, is a question
+to the architect.
 
 Refused, each as the only addition to a stylesheet that is otherwise
 the two blocks of today. `\n` stands for a line break:
@@ -604,6 +609,14 @@ you", the second item is:
 - with one or more: `limit_unlinked`, then what `between_sentences`
   gives, then `limit_unlinked_number(count)`. Nothing else stands
   between them.
+
+**What `between_sentences` gives and the phrase are one text in the
+view**, joined before they are handed to it, as `render` does for the
+notice of the environment. The view layer writes an empty text as a
+space, so the join as a child of its own would put a space into the
+Japanese item. Unit 002-01 found this. The page test compares the
+item with `joined_text` of `test_support.rs`, which that unit added:
+the text nodes joined with nothing, and the words written out.
 
 The page calls `unlinked_tickets` no longer. The account list does, as
 before.

@@ -6,7 +6,7 @@ it deliberately does not tell you.
 ## What every page has in common
 
 - The line at the **top of every page** says that this is a demonstration
-  environment. Signing in here does not protect data as a real service
+  environment. It comes with 0.2.0; release 0.1.0 does not have it. Signing in here does not protect data as a real service
   would, so do not enter real customer data. It is there for everybody,
   also when nobody is signed in, and it is printed with the page.
 - The **header** shows the organization whose data you are looking at.
