@@ -72,6 +72,18 @@ AGED_DAYS = 5
 # project's tools did not switch that off.
 TOOL_LOGS = WORK / "wrangler-logs"
 READY_TIMEOUT_S = 90.0
+# What a server writes about a request reaches its log after the answer has
+# reached this check: the Worker writes a record, the runtime hands it to
+# its tool, and the tool writes it, and a line of its own. A server that is
+# stopped with the last answer loses them. So every server is asked for one
+# last page, at an address that nothing else asks for, and is stopped when
+# its log holds the record and the line of that request. The server writes
+# about its requests in their order, so what it wrote about every request
+# before is in the log by then (validation record, Run 9).
+LAST_REQUEST_PATH = "/the-last-request-of-this-run"
+# How long the log is waited for. On a slow machine the record was seen some
+# milliseconds after its answer; the wait ends when it is there.
+LOG_TIMEOUT_S = 10.0
 # The runtime keeps a description of the client in this file when it has
 # asked the platform for one over the network. The tools switch that off.
 CLIENT_DESCRIPTION = ROOT / "node_modules" / ".mf" / "cf.json"
@@ -332,6 +344,10 @@ class Server:
         self.read_for_notice = 0
         self.without_notice: list[str] = []
         self.log_path = WORK / f"server-{label}.log"
+        # Whether the log held what the server wrote about its last request
+        # when the server was stopped. None: it was stopped without that
+        # request, because the scenario failed.
+        self.log_complete: bool | None = None
         self.mark = f"{label}-{self.port}"
         self.server: common.Server | None = None
 
@@ -356,8 +372,39 @@ class Server:
             self.stop()
             raise
 
-    def __exit__(self, *_exc) -> None:
-        self.stop()
+    def __exit__(self, failed, *_exc) -> None:
+        try:
+            if failed is None:
+                self.log_complete = self.last_request(LOG_TIMEOUT_S)
+        finally:
+            self.stop()
+
+    def last_request(self, timeout: float) -> bool:
+        """Asks for one last page, as nobody, and waits until the log holds what the server wrote about it.
+
+        The line of the runtime's tool names the address, which nothing else
+        asks for. The record is known by its reference: a reference begins
+        with the time of its request in milliseconds (a UUID of version 7),
+        and every other request was answered before this one was sent.
+        False: the log did not hold both after `timeout` seconds.
+        """
+        # No request before this one shares its millisecond.
+        time.sleep(0.002)
+        asked_ms = time.time_ns() // 1_000_000
+        self.get(LAST_REQUEST_PATH, signed_in=False)
+        line = f"[wrangler:info] GET {LAST_REQUEST_PATH} "
+        deadline = time.monotonic() + timeout
+        while True:
+            try:
+                recorded = any(reference_ms(record) >= asked_ms for record in self.log_records())
+            except ValueError:
+                # A line that is being written.
+                recorded = False
+            if recorded and line in self.log_path.read_text(encoding="utf-8"):
+                return True
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(0.01)
 
     def stop(self) -> None:
         """Stops the server this object started, and nothing else."""
@@ -462,6 +509,15 @@ class Server:
                 record, _end = json.JSONDecoder().raw_decode(line[start:])
                 records.append(record)
         return records
+
+
+def reference_ms(record: dict) -> int:
+    """The time a reference begins with, in milliseconds. -1: the record has no reference of that form."""
+    reference = str(record.get("reference", "")).replace("-", "")
+    try:
+        return int(reference[:12], 16) if len(reference) == 32 else -1
+    except ValueError:
+        return -1
 
 
 def process_family(root: int) -> set[int]:
@@ -1196,8 +1252,9 @@ def misconfigured_records(server: Server, report: Report) -> None:
     """Every request of a Worker whose configuration cannot be used is recorded with the reason."""
     short_key = server.variables[dev.DEVELOPMENT_KEY_VARIABLE]
     records = server.log_records()
-    # One more than was asked here: the server asks itself once when it starts.
-    report.equal(len(records), int(server.seen.get("requests") or 0) + 1, "log: one record per request")
+    # Two more than were asked here: the server asks itself once when it
+    # starts, and this check asks it for one last page before it stops it.
+    report.equal(len(records), int(server.seen.get("requests") or 0) + 2, "log: one record per request")
     for record in records:
         report.equal(record.get("outcome"), "misconfigured", "log: outcome")
         report.equal(record.get("status"), 500, "log: status")
@@ -1245,6 +1302,10 @@ def check_records(server: Server, report: Report, *, with_reason: bool = False) 
     # the language it declares. A run that read none proves nothing.
     report.check(server.read_for_notice > 0, "notice: at least one page was read for it")
     report.equal(server.without_notice, [], "notice: every page of the Worker carries it, in its language")
+    report.check(
+        server.log_complete is True,
+        f"log: the record and the line of the last request were written within {LOG_TIMEOUT_S:.0f} s of its answer",
+    )
     records = server.log_records()
     # Every page of the Worker that this check received left a record, and
     # so did the page the server asked itself for when it started. Requests
@@ -1632,7 +1693,8 @@ def main() -> int:
                     server.sign_in(report)
                 run.scenario(server, report)
             read_for_notice += server.read_for_notice
-            # The server has stopped, and its output is complete.
+            # The server was stopped when its log held what it wrote about
+            # its last request, or after the time it was given for that.
             check_records(server, report, with_reason=run.with_reason)
             if run.afterwards is not None:
                 run.afterwards(server, report)

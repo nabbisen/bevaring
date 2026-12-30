@@ -773,6 +773,38 @@ are those of Run 1.
   The contract tests of the unit run the texts on both real migrations,
   on SQLite.
 
+## Run 9 — when the log of the local server is complete (2026-12-30)
+
+### Question
+
+The end-to-end gate failed twice in CI on a commit that changed
+documents only: the log of one server held one record less than the
+requests it had answered. The gate stopped a server as soon as its last
+answer had arrived and read the log then. Is the record of a request in
+the log when its answer arrives?
+
+### Method
+
+The gate's own run of a Worker with an unusable configuration, started
+again and again with the gate's own code, on all cores and on one core.
+Then the whole gate, repaired, on one core. The versions are those of
+Run 1.
+
+### Results
+
+| # | Claim | Result |
+|---|---|---|
+| 89 | The record of a request is in the log of the local server when its answer has arrived. | **Disproven.** The Worker writes the record, the runtime hands it to its tool, and the tool writes it. On one core the record of the last request was not in the log yet in 25 of 25 starts. It arrived within 13 ms. A server that was stopped with the last answer lost it in 16 of 25 starts. On all cores none of 12 was lost, which is why the gate passed here and failed on a smaller machine. |
+| 90 | The line the runtime's tool writes about a request can be lost the same way. | **Proven.** The number of checks of the whole gate moved between runs of the same code, by the checks of one such line or of many. No check had failed on it. |
+| 91 | A server that is asked for one last page, and stopped when its log holds the record and the tool's line of that page, has lost nothing. | **Proven as far as it was tried.** On one core: none lost in 25 starts, and 19 runs of the whole gate with the same number of checks. Three planted defects, one at a time, each failed the gate: the record never comes, the line never comes, the last page is not asked for. |
+
+### Limits of this run
+
+- One machine, pinned to one core; CI is another machine. What CI says
+  of the repair is its own run.
+- That the server writes about its requests in their order is taken from
+  these runs. It was not read in the runtime's code.
+
 ## Platform facts verified in documentation (2026-12-29)
 
 These are read from Cloudflare's documentation on the stated date. Limits
