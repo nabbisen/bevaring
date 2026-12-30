@@ -88,7 +88,7 @@ A check that always passes proves nothing.
 | Queue delivery, retries and dead letters | Ingestion is not built | 0.2.0, then staging |
 | Upgrade of an existing database by a new migration | There is one migration | The second migration (0.2.0) |
 | Use with a screen reader and with keyboard only, by a person | Needs a person and a plan | Pilot preparation (0.5.0) |
-| The layout of a page: that it fits a narrow window and breaks no word | No gate lays a page out. It was measured by hand in one browser engine ([validation record](./validation.md), Run 5) | A gate, proposed for 0.2.0; until then a look before every release |
+| The layout of a page: that it fits a narrow window and breaks no word | No gate lays a page out. It was measured by hand in one browser engine ([validation record](./validation.md), Run 5) | A gate in 0.2.0 (exit criterion 12 of the roadmap); until then a look before every release |
 | Behaviour at a realistic volume of evidence | Needs agreed volumes ([DEC-09](../requirements/open-decisions.md)) | Before the pilot |
 | That the tests would notice a changed line of product code (mutation testing) | Considered; costly to run | A decision of a later milestone |
 

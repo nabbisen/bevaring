@@ -3,9 +3,9 @@
 > **State of this document.** The architect proposes the roadmap, and the
 > project owner reviews and authorizes it. On 2026-12-29 the owner decided
 > the order of the milestones, authorized milestone 0.2.0, and agreed to
-> the release of 0.1.0 after the owner's review. Since then the architect
-> has proposed amendments to milestone 0.2.0; they are marked as such and
-> await the owner's confirmation. The milestones after 0.2.0 are
+> the release of 0.1.0 after the owner's review. On 2026-12-30 the owner
+> authorized that release and confirmed the amendments to milestone
+> 0.2.0, its exit criteria 7 to 12. The milestones after 0.2.0 are
 > proposals: until a milestone is marked *Authorized*, no work on it
 > starts.
 
@@ -20,7 +20,7 @@ dates. A milestone is finished when its exit criteria are met
 | Milestone | Name | What a person can do when it is finished | Built by | State |
 |---|---|---|---|---|
 | **0.1.0** | Foundation | Run the product locally and see one explained signal on demonstration data, in Japanese and English | Architect | **Released** on 2026-12-30, as the tag `0.1.0`, with the owner's authorization |
-| **0.2.0** | Evidence in | Import accounts and support tickets, see them on the timeline with their origin, and correct what could not be matched | Development team | **Authorized** on 2026-12-29. Its first RFC is accepted and handed to the team; the others are being written. Amendments are proposed. |
+| **0.2.0** | Evidence in | Import accounts and support tickets, see them on the timeline with their origin, and correct what could not be matched | Development team | **Authorized** on 2026-12-29. Its first RFC is accepted and handed to the team; the others are being written. |
 | **0.3.0** | Decide and act | Assess a signal, accept a recommendation, and track the action that follows | Development team | Proposed |
 | **0.4.0** | Real users | Sign in with an identity provider, invite colleagues, and use a hosted environment | Development team | Proposed |
 | **0.5.0** | Pilot readiness | Run a pilot with a design partner on their real data, under agreed rules | Development team | Proposed |
@@ -67,7 +67,7 @@ system before 0.4.0.
 
 **What this order requires.** Each of these is written into the milestone
 that carries it. For milestone 0.2.0, which was already authorized, they
-are proposed as amendments:
+were proposed as amendments, and the owner confirmed them on 2026-12-30:
 
 - *The product itself says that it must not hold real data.* From 0.2.0
   on a person can put a file of their own into Bevaring. Until real
@@ -205,13 +205,14 @@ assessment and action; real sign-in; AI.
    keyboard only, in both languages.
 
 **Amendments, proposed on 2026-12-29 and 2026-12-30 after the
-authorization.** They await the owner's confirmation. The first three
+authorization, and confirmed by the owner on 2026-12-30.** They are exit
+criteria like the six above. The first three
 make requirements of the baseline observable in the milestone that first
 needs them. The fourth is new. The fifth places what the owner decided
 on 2026-12-29. The sixth comes from the first look at the pages in a
 browser.
 
-7. *Proposed.* A request that changes something is refused when it
+7. A request that changes something is refused when it
    carries no session of a signed-in person, when it comes from another
    origin, and when it lacks the anti-forgery token of that session.
    The one exception is the request that signs in, which carries the key
@@ -222,24 +223,24 @@ browser.
    time a session is not used is built with real sign-in, in milestone
    0.4.0: the owner's decision of 2026-12-30
    ([ADR 0014](./docs/src/adr/0014-sessions-on-the-server.md)).
-8. *Proposed.* A person without the permission cannot change anything by
+8. A person without the permission cannot change anything by
    sending requests directly; tests show it.
-9. *Proposed.* A file has a largest size and a largest number of rows. A
+9. A file has a largest size and a largest number of rows. A
    file beyond them, or one that is not what the import accepts, is
    refused before anything is stored
    ([SEC-NET-02](./docs/src/requirements/security.md)).
-10. *Proposed.* Every page says that the environment is for
+10. Every page says that the environment is for
     demonstration and must not hold real customer data, for as long as
     the environment has no real sign-in. The page that takes a file says
     it where the file is chosen.
-11. *Proposed.* The documentation is published as a site from `main`.
+11. The documentation is published as a site from `main`.
     The site says which state of the product it describes, and the
     README links to it. The owner decided the publication on 2026-12-29.
     It needs a setting of the repository that only the owner can change.
     The workflow that publishes is held to the same rules as the one
     that tests: its actions are pinned, and it has no permission beyond
     publishing.
-12. *Proposed.* A gate lays out every page in a browser, in both
+12. A gate lays out every page in a browser, in both
     languages and at the widths of the
     [interface design](./docs/src/design/ui.md#narrow-windows-and-large-text),
     and fails when a page scrolls sideways or breaks a word. Until it
@@ -392,11 +393,9 @@ it is needed.
 ## What the owner is asked to decide now
 
 Milestone 0.1.0 is released. Milestone 0.2.0 is authorized, and its
-first RFC is accepted. Two things wait for the owner now:
+first RFC is accepted. One thing waits for the owner now:
 
-1. **The amendments to milestone 0.2.0**, exit criteria 7 to 12 in its
-   section: to confirm them, change them or strike them.
-2. **A measurement on the real platform before 0.4.0.** With workflow
+1. **A measurement on the real platform before 0.4.0.** With workflow
    first, two milestones are designed on platform behaviour that only a
    hosted environment can show. A small probe would measure it while it
    can still shape the design of ingestion: a program of its own, not
@@ -417,4 +416,5 @@ named there.
 | 2026-12-30 | Before the release of 0.1.0, the foundation was audited for security and its pages were looked at in a browser; what was found is corrected and recorded as Runs 5 and 6 of the validation record. 0.2.0: exit criterion 12 as a proposed amendment (a gate that lays the pages out). The owner raised whether Bevaring should run on a second platform or be self-hosted; it is recorded as DEC-20, with the point at which it has to be decided. | The corrections are the architect's. The amendment is proposed and not authorized yet. |
 | 2026-12-30 | RFC 002 is proposed for scope item 1 of 0.2.0. Its design was read by an automated reader that did not write it, and what the design rests on was measured (validation record, Run 7). It waits for the owner's approval | Proposal; not yet authorized |
 | 2026-12-30 | Milestone 0.1.0 is released as the tag `0.1.0` | The project owner |
-| 2026-12-30 | RFC 002 is accepted. The limit for the time a session is not used moves from 0.2.0 to 0.4.0, with real sign-in (ADR 0014). Exit criterion 7 of 0.2.0, still a proposed amendment, is worded accordingly and names its one exception | The project owner approved the RFC and decided the limit |
+| 2026-12-30 | RFC 002 is accepted. The limit for the time a session is not used moves from 0.2.0 to 0.4.0, with real sign-in (ADR 0014). Exit criterion 7 of 0.2.0, then still a proposed amendment, is worded accordingly and names its one exception | The project owner approved the RFC and decided the limit |
+| 2026-12-30 | The amendments to milestone 0.2.0 are confirmed: exit criteria 7 to 12 | The project owner |

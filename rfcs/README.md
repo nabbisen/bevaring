@@ -48,7 +48,7 @@ The next free number is **003**.
 
 | RFC | Title | Milestone | Implementation |
 |---|---|---|---|
-| [002](./accepted/002-changing-state-safely.md) | Changing state safely | 0.2.0 | By the development team, in four units. The handoffs are in [`handoffs/002-changing-state-safely/`](./handoffs/002-changing-state-safely/) |
+| [002](./accepted/002-changing-state-safely.md) | Changing state safely | 0.2.0 | By the development team, in four units: [the handoffs](./handoffs/002-changing-state-safely/README.md) |
 
 ### Proposed
 

@@ -2,12 +2,12 @@
 
 **Status.** Accepted.
 **Tracks.** Milestone 0.2.0 of the [roadmap](../../ROADMAP.md), scope
-item 1. Proposed exit criterion 7, as far as milestone 0.2.0 builds it:
+item 1. Exit criterion 7, as far as milestone 0.2.0 builds it:
 the limit for the time a session is not used comes with real sign-in, in
 milestone 0.4.0, by [the owner's decision](#open-questions). Exit
 criterion 4 for the control plane. The ground for
-exit criterion 5 and proposed criterion 8, which the first change of a
-tenant's records completes. The first half of proposed criterion 10.
+exit criterion 5 and criterion 8, which the first change of a
+tenant's records completes. The first half of criterion 10.
 Requirements SEC-AUTH-01; SEC-AUTH-03 in the part a local server can
 meet; SEC-NET-02 for the size and the kind of a request; SEC-AUD-01 to
 SEC-AUD-03 for changes.
@@ -63,7 +63,7 @@ browser's cookies.
 
 ## Scope
 
-1. **The notice of the environment** on every page (proposed
+1. **The notice of the environment** on every page (exit
    criterion 10).
 2. **A change and its audit event as one batch**, with the audit record
    of the control plane as its first use.
@@ -311,7 +311,7 @@ plane. These rules are decided here, so that it is not designed twice:
 5. The proof with two tenants covers changes: a change for one tenant
    leaves every row of the other as it was.
 6. A change that needs a permission asks the scope for it before the
-   batch is built, as reading does. Proposed criterion 8 is shown there.
+   batch is built, as reading does. Exit criterion 8 is shown there.
    **Membership and permission are read before the batch, and the batch
    does not read them again**: a statement of the data plane may not
    name the directory. A membership that is taken away while a request
@@ -651,7 +651,7 @@ can skip it.
 
 The header gets a button and the page a line above it. The layout is
 measured at the four widths of the interface design, in both languages,
-by the method of validation Run 5, until a gate does it (proposed
+by the method of validation Run 5, until a gate does it (exit
 criterion 12).
 
 A manual evaluation with assistive technology is not part of this RFC.
@@ -717,7 +717,7 @@ defects with the check that caught each, and the pictures.
 |---|---|---|
 | The approval of this RFC | The project owner | **Decided on 2026-12-30:** approved |
 | **A limit for the time a session is not used.** [ADR 0007](../../docs/src/adr/0007-authentication-by-openid-connect.md) placed it in milestone 0.2.0 | The project owner | **Decided on 2026-12-30:** with real sign-in, in milestone 0.4.0. See below, and [ADR 0014](../../docs/src/adr/0014-sessions-on-the-server.md) |
-| Exit criteria 7, 8 and 10 of the milestone are proposals. Criterion 7 names its one exception: the request that signs in carries the key in place of a session and a token | The project owner | Open. It concerns the words of the roadmap, not the design, and blocks no unit |
+| Exit criteria 7, 8 and 10 of the milestone were proposals when this RFC was written. Criterion 7 names its one exception: the request that signs in carries the key in place of a session and a token | The project owner | **Decided on 2026-12-30:** the owner confirmed criteria 7 to 12 |
 | Who implements, and whether the team first reads the foundation critically | The project owner | Open. The handoffs are written for whoever the owner names |
 | Twelve hours as the lifetime | The architect; the owner may object. Decided again with real sign-in | Decided by the architect |
 | Whether a hosted database behaves like the local one for triggers and batches | Nobody yet: it needs a hosted environment. A probe is proposed to the owner | Open. It blocks nothing in 0.2.0; it matters for milestone 0.4.0 |
