@@ -729,6 +729,50 @@ afterwards; what it showed is below.
   carries one more field, `Sec-Fetch-User`, which the forms of the probe
   did not.
 
+## Run 8 — the batches of the first changes, as texts (2026-12-30)
+
+### Question
+
+The handoff of the second unit of
+[RFC 002](https://github.com/nabbisen/bevaring/blob/main/rfcs/accepted/002-changing-state-safely.md)
+gives the statements of signing in and signing out. One list of
+parameters serves a whole batch, and a statement binds the first values
+of it, as many as the highest number it names. Does the local database
+take that, and do the texts do there what they did on SQLite?
+
+### Method
+
+A Worker written for the probe, started in the pinned local runtime the
+way the tools start the product, with a local database of its own. It
+created the tables and triggers of the proposed migration one statement
+at a time, and a table of users of its own with two rows, and ran the
+proposed texts as batches. It was thrown away afterwards. The versions
+are those of Run 1.
+
+### Results
+
+| # | Claim | Result |
+|---|---|---|
+| 82 | A statement that names `?3` and no lower number takes three values and uses the third. A statement that is given fewer values than its highest number, or more, is refused. | **Proven** |
+| 83 | A batch whose statements each bind the first values of one list returns one result for each statement: seven for signing in, four for signing out. With the texts of the handoff: signing in as a user who is not active changes nothing and says 0; as an active user it says 1 and the session is found; signing in again with that session ends it and starts another; signing out says 1, and 0 the second time; a session that ended is not found. The rows of the two tables afterwards are the expected ones. | **Proven**, through the runtime's interface for JavaScript |
+| 84 | A number that holds a whole value is stored as an integer in an `INTEGER` column of a `STRICT` table. | **Proven**, for instants in milliseconds |
+| 85 | The database has `json_object`, `json_valid`, `json_type` and `json`. A `CHECK` that asks for a JSON object equal to its own shortest form refuses a text that is no JSON, and an object with a zero byte and more after it. | **Proven** |
+| 86 | A parameter that is bound to nothing equals nothing: signing in without a session ends none. | **Proven** |
+| 87 | With the three triggers of the proposed migration, an `UPDATE`, a `DELETE` and an `INSERT OR REPLACE` of an audit event are refused and the events are as they were. | **Proven** |
+| 88 | A statement that selects an event by its identifier and inserts it again does nothing when there is none, and fails the whole batch when there is one. So a batch that begins with it fails for an identifier that is not new, also when its own event would not have been inserted: signing out with the identifier of an old event and a digest that no session has; signing in with one identifier for both of its events. And a token digest of 64 digits, a zero byte and more is refused by a `CHECK` that counts bytes. | **Proven** |
+
+### Limits of this run
+
+- The local runtime and the local database only, through the interface
+  for JavaScript. The interface for Rust is shown by the unit that lets
+  a request reach a batch.
+- The tables were created by single statements, not by the tool that
+  applies migrations. That the tool takes a migration with triggers is
+  claim 75.
+- The table of users was the probe's own, not that of migration `0001`.
+  The contract tests of the unit run the texts on both real migrations,
+  on SQLite.
+
 ## Platform facts verified in documentation (2026-12-29)
 
 These are read from Cloudflare's documentation on the stated date. Limits

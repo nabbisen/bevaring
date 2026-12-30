@@ -84,3 +84,31 @@ own form in its own RFC, under points 1, 3 and 6.
   cannot reach another would have an exception.
 - **Two outcomes, applied or not.** "Nothing was changed" would then be
   said after a failure whose effect is not known.
+
+## Corrections
+
+- **2026-12-30, proposed; it waits for the owner's confirmation.** Point
+  3 says that a statement changes rows only where the event of this
+  batch exists. As the statements were first written, they asked
+  whether *an event with the identifier of this batch* exists. That is
+  the same thing only while the identifier is new. An independent
+  reading of the design, before anything was built, signed out twice
+  with one identifier: the second batch inserted no event, found the
+  first, and wrote the end of the session again.
+
+  The correction: **every event of a batch is preceded by one statement
+  that fails the whole batch when an event with its identifier exists
+  already.** An identifier is made new for every request, so this
+  statement fails only when something is broken, and then the
+  application knows the third thing of point 5: that it does not know.
+  It is not the rejected alternative of a statement that fails on
+  purpose to undo a batch: nothing is undone by it on any path that is
+  expected.
+
+  With it, point 2 reads: the audit event comes first among the
+  statements that write, after the statement that holds its identifier
+  to be new. The statements, the grammar that holds them and what was
+  tried are in the
+  [handoff of the unit](https://github.com/nabbisen/bevaring/blob/main/rfcs/handoffs/002-changing-state-safely/02-a-change-and-its-audit-event.md);
+  the runs in the local runtime are claims 82 to 88 of the
+  [validation record](../design/validation.md).

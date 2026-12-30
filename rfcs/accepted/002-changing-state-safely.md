@@ -86,6 +86,11 @@ each.
 | U3 | The pipeline for `POST` up to check 4; the reader of a form; sessions and their cookie; the two addresses of sign-in and the page between them; the end-to-end gate signs in the new way | Open the link, confirm, be signed in by a session. The key is in no cookie. The batch is seen to work in the local runtime, through the gate |
 | U4 | The anti-forgery token; signing out; the page "You are signed out"; the pages of every refusal; the documents of all units read once more against what was built | Sign out. The cookie of the ended session opens nothing. A forged request is refused. Every refusal says what it must |
 
+The store of U2 applies a batch on SQLite, in the contract tests. The
+binder for D1 learns to run one in U3, where a request reaches it and
+the end-to-end gate runs it: code for the platform that no test can run
+is not written. (Added on 2026-12-30, with the handoff of U2.)
+
 U1 depends on nothing and comes first, so that every page that follows is
 born with the notice. Between U3 and U4 a session cannot be ended by its
 person; no release lies between them.
@@ -247,6 +252,23 @@ WHERE token_digest = ?1
 -- 3. the outcome
 SELECT EXISTS (SELECT 1 FROM directory_audit_event WHERE event_id = ?3) AS applied;
 ```
+
+The handoff of unit U2 gives the statements as they are built. They
+differ from the example in two places. (Added on 2026-12-30, with that
+handoff.)
+
+- The detail is made by `json_object('reason', 'signed_out')` and not
+  written as a text, so that no statement holds a text with quotes
+  inside it, which the reader of the catalogue would have to learn.
+- **Every event is preceded by a statement that fails the whole batch
+  when an event with its identifier exists already.** Without it the
+  guard of the example is satisfied by an event of an earlier request
+  that had the same identifier, and a batch changes a row with no event
+  of its own; an independent reading of the design did so. This is a
+  correction of
+  [ADR 0015](../../docs/src/adr/0015-a-change-and-its-audit-event-are-one-batch.md),
+  proposed there, and it waits for the owner's confirmation. A fifth
+  kind of statement joins the four of the rules below: *new*.
 
 **The audit record of the control plane**, `directory_audit_event`:
 
