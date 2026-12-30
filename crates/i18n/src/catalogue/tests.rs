@@ -11,6 +11,12 @@ fn the_catalogue_of_a_locale_is_that_locale() {
 }
 
 #[test]
+fn a_space_stands_between_two_sentences_in_english_and_nothing_in_japanese() {
+    assert_eq!(catalogue(Locale::En).between_sentences(), " ");
+    assert_eq!(catalogue(Locale::Ja).between_sentences(), "");
+}
+
+#[test]
 fn every_fixed_text_follows_the_content_rules() {
     assert!(!STATIC_TEXTS.is_empty());
     for (name, english, japanese) in STATIC_TEXTS {

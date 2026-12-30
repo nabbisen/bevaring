@@ -10,7 +10,13 @@ prefix.
 
 ## [Unreleased]
 
-Nothing yet.
+### Added
+
+- **Every page says that this is a demonstration environment.** A notice
+  at the top, in both languages and also on paper, says that sign-in here
+  does not protect data as a real service would, and that real customer
+  data must not be entered. While the link that skips to the main content
+  has focus, it now stands below this notice and not over the page.
 
 ## [0.1.0] - 2026-12-30
 

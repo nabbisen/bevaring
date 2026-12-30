@@ -124,6 +124,14 @@ SECURITY_HEADERS = {
 
 MISSING_ACCOUNT = demo.uid(demo.ACCOUNT, 0xFFF)
 
+# The notice of the environment as it is read, by the language of the page:
+# its title, what stands between the two sentences, and the sentence. The
+# words are written out, so that a wrong word in the catalogue is seen.
+NOTICE = {
+    "en": "Demonstration environment. Sign-in here is for demonstration and does not protect data like a real service. Do not enter real customer data.",
+    "ja": "デモ用の環境です。ここでのサインインはデモ用であり、実際のサービスのようにはデータを保護しません。実際の顧客データを入力しないでください。",
+}
+
 
 class TextOf(HTMLParser):
     """Collects the text a person reads, with single spaces."""
@@ -141,6 +149,43 @@ def text_of(html: str) -> str:
     parser = TextOf()
     parser.feed(html)
     return " ".join(" ".join(parser.parts).split())
+
+
+class NoticesOf(HTMLParser):
+    """The text of each notice of the environment in a document: its text nodes joined with nothing.
+
+    `text_of` puts a space between text nodes and would hide a missing one.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.notices: list[str] = []
+        # How many sections are open, from the notice inwards.
+        self.depth = 0
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag != "section":
+            return
+        if self.depth:
+            self.depth += 1
+        elif "environment" in (dict(attrs).get("class") or "").split():
+            self.depth = 1
+            self.notices.append("")
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "section" and self.depth:
+            self.depth -= 1
+
+    def handle_data(self, data: str) -> None:
+        if self.depth:
+            self.notices[-1] += data
+
+
+def notices_of(html: str) -> list[str]:
+    """The notices of the environment in a document, as they are read."""
+    parser = NoticesOf()
+    parser.feed(html)
+    return parser.notices
 
 
 def utc_text(unix_ms: int) -> str:
@@ -282,6 +327,10 @@ class Server:
         self.cookie: str | None = None
         # How many answers were pages of the Worker: each leaves a record.
         self.pages = 0
+        # How many of them had a body and so were read for the notice of
+        # the environment, and the addresses of those without it.
+        self.read_for_notice = 0
+        self.without_notice: list[str] = []
         self.log_path = WORK / f"server-{label}.log"
         self.mark = f"{label}-{self.port}"
         self.server: common.Server | None = None
@@ -315,10 +364,20 @@ class Server:
         if self.server is not None:
             self.server.stop()
 
-    def counted(self, response: Response) -> Response:
-        """Counts an answer that is a page of the Worker, and hands it on."""
+    def counted(self, response: Response, asked: str) -> Response:
+        """Counts an answer that is a page of the Worker, and hands it on.
+
+        A page with a body is read for the notice of the environment here,
+        where every answer passes. `asked`: the method and the address. It
+        is recorded without its query, which can hold the key.
+        """
         if "content-security-policy" in response.headers:
             self.pages += 1
+            if response.body:
+                self.read_for_notice += 1
+                expected = NOTICE.get(response.headers.get("content-language", ""))
+                if notices_of(response.body) != [expected]:
+                    self.without_notice.append(asked.split("?")[0])
         return response
 
     def request(
@@ -342,7 +401,7 @@ class Server:
         connection = http.client.HTTPConnection(dev.LOOPBACK, self.port, timeout=30)
         try:
             connection.request(method, path, headers=sent)
-            return self.counted(read_response(connection.getresponse()))
+            return self.counted(read_response(connection.getresponse()), f"{method} {path}")
         finally:
             connection.close()
 
@@ -355,7 +414,8 @@ class Server:
             connection.sendall(request)
             answer = http.client.HTTPResponse(connection)
             answer.begin()
-            return self.counted(read_response(answer))
+            asked = request.split(b"\r\n", 1)[0].decode("latin-1")
+            return self.counted(read_response(answer), asked)
 
     @property
     def host(self) -> str:
@@ -547,6 +607,9 @@ def check_sign_in(server: Server, report: Report) -> None:
         report.check("location" not in refused.headers, f"not signed in: {path}: no redirect")
         refusals.append(refused.body)
     report.equal(len(set(refusals)), 1, "not signed in: every address gets the same answer")
+    refused = server.get("/?lang=ja", signed_in=False)
+    report.equal(refused.status, 403, "not signed in, in Japanese")
+    report.equal(refused.headers.get("content-language"), "ja", "not signed in, in Japanese: language")
     name = server.cookie_name
     for cookie in (
         f"{name}=",
@@ -892,6 +955,9 @@ def as_manager(server: Server, report: Report) -> None:
         nothing = server.get(path)
         report.equal(nothing.status, 404, f"{path}")
         check_page_headers(report, nothing, path)
+    nothing = server.get("/nothing?lang=ja")
+    report.equal(nothing.status, 404, "/nothing in Japanese")
+    report.equal(nothing.headers.get("content-language"), "ja", "/nothing in Japanese: language")
 
     # The local runtime can serve an explorer of the local database on the
     # same port. The project's tools switch it off: its addresses are no
@@ -1120,7 +1186,10 @@ def as_misconfigured(server: Server, report: Report) -> None:
         # The page says nothing of the reason.
         for word in ("BEVARING", "variable", short_key):
             report.lacks(answer.body, word, f"{what}: the page does not say why")
-    server.seen["requests"] = str(len(answers))
+    japanese = server.get("/?lang=ja", signed_in=False)
+    report.equal(japanese.status, 500, "GET / in Japanese")
+    report.equal(japanese.headers.get("content-language"), "ja", "GET / in Japanese: language")
+    server.seen["requests"] = str(len(answers) + 1)
 
 
 def misconfigured_records(server: Server, report: Report) -> None:
@@ -1172,6 +1241,10 @@ def check_records(server: Server, report: Report, *, with_reason: bool = False) 
 
     `with_reason`: the records of this server say why a request failed.
     """
+    # Every page of the Worker carries the notice of the environment, in
+    # the language it declares. A run that read none proves nothing.
+    report.check(server.read_for_notice > 0, "notice: at least one page was read for it")
+    report.equal(server.without_notice, [], "notice: every page of the Worker carries it, in its language")
     records = server.log_records()
     # Every page of the Worker that this check received left a record, and
     # so did the page the server asked itself for when it started. Requests
@@ -1549,6 +1622,7 @@ def main() -> int:
         dev.seed(state, seeded_ms)
 
     report = Report()
+    read_for_notice = 0
     started = time.monotonic()
     for run in RUNS:
         report.context = run.label
@@ -1557,6 +1631,7 @@ def main() -> int:
                 if run.signs_in:
                     server.sign_in(report)
                 run.scenario(server, report)
+            read_for_notice += server.read_for_notice
             # The server has stopped, and its output is complete.
             check_records(server, report, with_reason=run.with_reason)
             if run.afterwards is not None:
@@ -1586,7 +1661,8 @@ def main() -> int:
         print(f"e2e: FAILED {failure}")
     print(
         f"e2e: {report.checks} checks in {len(RUNS)} runs and {tool_runs} runs of the tool in "
-        f"{time.monotonic() - started:.0f} s, {len(report.failures)} failed",
+        f"{time.monotonic() - started:.0f} s, {len(report.failures)} failed; "
+        f"{read_for_notice} pages read for the notice of the environment",
         flush=True,
     )
     return 1 if report.failures else 0

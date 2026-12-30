@@ -138,6 +138,19 @@ pub(crate) fn render(frame: &Frame<'_>, title: &[&str], main: impl IntoView) -> 
         })
         .collect_view();
 
+    // What may be entered here, on every page and without a condition
+    // (RFC 002, "The notice of the environment"). What stands between the
+    // two sentences and the sentence are one text: the view layer renders
+    // an empty text as a space.
+    let environment = view! {
+        <section class="environment" aria-labelledby="environment-notice">
+            <p>
+                <strong id="environment-notice">{messages.environment_notice_title()}</strong>
+                {[messages.between_sentences(), messages.environment_notice()].concat()}
+            </p>
+        </section>
+    };
+
     let notice = frame
         .demonstration
         .then(|| view! { <p class="notice demonstration">{messages.demonstration_notice()}</p> });
@@ -153,6 +166,7 @@ pub(crate) fn render(frame: &Frame<'_>, title: &[&str], main: impl IntoView) -> 
                 <link rel="icon" href=links::ICON type="image/svg+xml" />
             </head>
             <body>
+                {environment}
                 <a class="skip-link" href="#main">
                     {messages.skip_to_main()}
                 </a>

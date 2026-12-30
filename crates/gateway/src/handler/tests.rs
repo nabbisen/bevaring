@@ -962,6 +962,40 @@ fn every_answer_carries_the_security_headers() {
 }
 
 #[test]
+fn an_answer_carries_the_notice_of_the_environment() {
+    let answers = [
+        (
+            "a configuration that cannot be used",
+            misconfigured(
+                Ok(&PageRequest::from_parts(&parts(Request::get(
+                    "http://localhost:8787/",
+                )))),
+                "ref-5",
+                &ConfigError::EnvironmentMissing,
+            ),
+        ),
+        (
+            "a request without sign-in",
+            serve_with(
+                &store(),
+                &config(MANAGER),
+                Request::get("http://localhost:8787/"),
+            ),
+        ),
+        ("a page of a tenant", get(MANAGER, "/t/alpha/accounts")),
+    ];
+    // The words are held by the tests of the pages. Here: the Worker's
+    // answers carry the notice, first.
+    for (what, handled) in &answers {
+        assert_eq!(
+            texts(handled, "body > section.environment:first-child").len(),
+            1,
+            "{what}"
+        );
+    }
+}
+
+#[test]
 fn every_link_of_every_page_leads_to_a_page() {
     let pages = [
         get(MANAGER, "/"),

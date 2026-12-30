@@ -52,6 +52,10 @@ texts! {
     demonstration_notice:
         "Demonstration data. Every company and person shown here is fictional.",
         "デモ用データです。表示されている会社と人物はすべて架空のものです。";
+    environment_notice_title: "Demonstration environment.", "デモ用の環境です。";
+    environment_notice:
+        "Sign-in here is for demonstration and does not protect data like a real service. Do not enter real customer data.",
+        "ここでのサインインはデモ用であり、実際のサービスのようにはデータを保護しません。実際の顧客データを入力しないでください。";
 
     // --- home ------------------------------------------------------------
     home_title: "Your organizations", "所属している組織";
@@ -234,6 +238,11 @@ pub trait Phrases {
 pub trait Catalogue: Texts + Phrases {
     /// The locale of this catalogue.
     fn locale(&self) -> Locale;
+
+    /// What stands between two sentences that follow each other on one
+    /// line: a space in English, nothing in Japanese, where the full stop
+    /// carries its own space.
+    fn between_sentences(&self) -> &'static str;
 }
 
 /// The catalogue of a locale.

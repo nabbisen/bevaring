@@ -110,16 +110,39 @@ main:focus {
   inset-inline-start: 0.5rem;
   top: -4rem;
   z-index: 10;
+  display: block;
+  width: fit-content;
   padding: 0.5rem 0.75rem;
   background: var(--bg);
   border: 2px solid var(--focus);
 }
 
+/*
+ * While it has focus it stands in the flow of the page, after the notice of
+ * the environment and before the header, and covers neither. The margin
+ * keeps its outline on the background of the page.
+ */
 .skip-link:focus {
-  top: 0.5rem;
+  position: static;
+  margin: 0.5rem;
 }
 
 /* --- frame ------------------------------------------------------------ */
+
+/*
+ * The notice of the environment stands first on every page: the colours of
+ * the page reversed, so that it is not the notice of demonstration data.
+ */
+.environment {
+  padding: 0.4rem 1.25rem;
+  background: var(--fg);
+  color: var(--bg);
+  font-size: 0.875rem;
+}
+
+.environment p {
+  margin: 0;
+}
 
 .site-header {
   display: flex;
@@ -425,10 +448,22 @@ td.number {
   .touchpoint {
     border-color: CanvasText;
   }
+
+  /* The system takes the background: a border keeps the notice apart. */
+  .environment {
+    border-bottom: 1px solid CanvasText;
+  }
 }
 
-/* The notice of demonstration data is printed: paper must say it too. */
+/* Both notices are printed: paper must say it too. */
 @media print {
+  /* A printer leaves backgrounds out: dark text and a border. */
+  .environment {
+    background: none;
+    color: var(--fg);
+    border: 1px solid var(--fg);
+  }
+
   .skip-link,
   .site-header nav {
     display: none;

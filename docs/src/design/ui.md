@@ -40,12 +40,21 @@ holds itself to them. The requirements are in the
 
 Every page has the same structure, in the same order:
 
-1. a link that skips to the main content;
-2. the header: the product name, the organization the page belongs to,
+1. the notice of the environment: this is a demonstration, and real
+   customer data does not belong in it;
+2. a link that skips to the main content;
+3. the header: the product name, the organization the page belongs to,
    the main navigation, who is signed in, and the language choice;
-3. a notice when the organization holds demonstration data;
-4. the main content, with exactly one top-level heading;
-5. the footer, which says that all times are in UTC.
+4. a notice when the organization holds demonstration data;
+5. the main content, with exactly one top-level heading;
+6. the footer, which says that all times are in UTC.
+
+The two notices say different things. The first says what may be entered,
+and stands on every page, without a condition. The notice of demonstration
+data says what is shown, and only where the organization holds such data.
+The link that skips to the main content is still the first thing the
+keyboard reaches; while it has focus it stands in the flow of the page,
+between the notice of the environment and the header, and covers neither.
 
 The organization is always visible on a page that shows its data, so that
 somebody who works for two organizations cannot mistake one for the other.
@@ -76,8 +85,8 @@ the size of its text. What holds then:
   and not as the table. What it says beyond the name of the table stands
   on a line of its own.
 - **Paper says what the screen says.** A printed page leaves out the
-  navigation and nothing else: the organization, the person and the
-  notice of demonstration data are printed.
+  navigation and nothing else: the organization, the person and both
+  notices are printed.
 
 These rules live in the stylesheet. Whether a page keeps them shows only
 where a browser lays it out, and no gate does that yet. Before a release
@@ -158,7 +167,8 @@ use case result ──► page model ──► render(frame) ──► document
   port: the `ui` crate does not depend on them.
 - The frame is the same code for every page.
 - Every page, in both languages and in every state, is run through one
-  set of document checks: a valid document, the declared language, one
+  set of document checks: a valid document, the declared language, the
+  notice of the environment first and in the words of that language, one
   top-level heading, the landmarks, the skip link, unique identifiers,
   labelled navigation, captioned tables with consistent cells, headings
   without gaps, machine-readable times, no empty list or paragraph, no

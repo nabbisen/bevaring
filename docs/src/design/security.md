@@ -472,7 +472,7 @@ environment is built (milestone 0.4.0).
 | Control | Arrives with |
 |---|---|
 | Sessions, anti-forgery tokens, input validation for forms | 0.2.0 |
-| A notice on every page that the environment is for demonstration, for as long as it has no real sign-in | 0.2.0: exit criterion 10 of the roadmap; the first unit of RFC 002 |
+| A notice on every page that the environment is for demonstration, for as long as it has no real sign-in | **Built** for 0.2.0 (exit criterion 10 of the roadmap): the function that renders every page in `bevaring-ui` puts it first. Its page tests and the `e2e` gate hold that no page is without it |
 | Audit events | 0.2.0 |
 | Limits of an import: size, rows, kind of file | 0.2.0 |
 | Webhook verification | the first connector (0.5.0) |

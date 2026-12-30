@@ -12,7 +12,7 @@ use bevaring_core::id::{AccountId, SourceId, TicketId, TouchpointId};
 use bevaring_core::signal::support_backlog::{Evaluation, Parameters, evaluate};
 use bevaring_core::time::{Timestamp, days};
 use bevaring_core::uuid::Uuid;
-use bevaring_i18n::Locale;
+use bevaring_i18n::{Locale, catalogue};
 use scraper::{ElementRef, Html, Selector};
 
 use crate::document::{Document, Frame, Place};
@@ -155,6 +155,12 @@ pub(crate) fn text(element: ElementRef<'_>) -> String {
         .join(" ")
 }
 
+/// The text nodes of an element joined with nothing: what [`text`] cannot
+/// tell, whether a space stands between two of them.
+pub(crate) fn joined_text(element: ElementRef<'_>) -> String {
+    element.text().collect()
+}
+
 /// The texts of every element a selector matches.
 pub(crate) fn texts(html: &Html, selector: &str) -> Vec<String> {
     select(html, selector).into_iter().map(text).collect()
@@ -197,6 +203,35 @@ pub(crate) fn check(document: &Document, locale: Locale) -> Html {
     let root = select(&html, "html");
     assert_eq!(root.len(), 1);
     assert_eq!(root[0].value().attr("lang"), Some(locale.tag()));
+
+    // The notice of the environment: one on every page, first, named by
+    // its own title, and in the words of the page's language.
+    let notices = select(&html, "section.environment");
+    assert_eq!(notices.len(), 1, "one notice of the environment");
+    assert_eq!(
+        select(&html, "body > section.environment:first-child").len(),
+        1,
+        "the notice of the environment comes first"
+    );
+    let name = notices[0].value().attr("aria-labelledby");
+    let named_by = Selector::parse("[id]").unwrap();
+    assert!(
+        name.is_some()
+            && notices[0]
+                .select(&named_by)
+                .any(|element| element.value().attr("id") == name),
+        "the notice of the environment is named by an element inside it"
+    );
+    let messages = catalogue(locale);
+    assert_eq!(
+        joined_text(notices[0]),
+        [
+            messages.environment_notice_title(),
+            messages.between_sentences(),
+            messages.environment_notice()
+        ]
+        .concat()
+    );
 
     // One title, one main landmark, one top-level heading.
     let title = texts(&html, "head > title");

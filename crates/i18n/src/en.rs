@@ -131,4 +131,8 @@ impl Catalogue for English {
     fn locale(&self) -> Locale {
         Locale::En
     }
+
+    fn between_sentences(&self) -> &'static str {
+        " "
+    }
 }

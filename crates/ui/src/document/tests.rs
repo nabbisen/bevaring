@@ -1,9 +1,11 @@
+use bevaring_core::signal::support_backlog::Parameters;
 use bevaring_i18n::Locale;
 
+use crate::account_list::AccountListPage;
 use crate::error::{ErrorKind, ErrorPage, SignInHelp};
 use crate::home::HomePage;
 use crate::links;
-use crate::test_support::{check, frame, select, tenant, text, texts};
+use crate::test_support::{check, frame, joined_text, select, tenant, text, texts};
 use crate::{Document, Frame, Place};
 
 fn not_found(frame: &Frame<'_>) -> Document {
@@ -202,4 +204,108 @@ fn a_page_at_no_address_marks_nothing_as_the_current_page() {
         ["/t/acme/accounts?lang=en", "/t/acme/accounts?lang=ja"]
     );
     assert!(select(&html, "header .main-navigation a[aria-current]").is_empty());
+}
+
+/// The notice of the environment as it is read: its title, what stands
+/// between the two sentences, and the sentence. The words are written out
+/// here, because a test that takes them from the catalogue cannot see a
+/// wrong one.
+const NOTICE: [(Locale, &str); 2] = [
+    (
+        Locale::En,
+        "Demonstration environment. Sign-in here is for demonstration and does not protect data like a real service. Do not enter real customer data.",
+    ),
+    (
+        Locale::Ja,
+        "デモ用の環境です。ここでのサインインはデモ用であり、実際のサービスのようにはデータを保護しません。実際の顧客データを入力しないでください。",
+    ),
+];
+
+#[test]
+fn every_kind_of_page_says_first_that_the_environment_is_for_demonstration() {
+    let tenant = tenant();
+    let path = links::accounts(&tenant.slug);
+    for (locale, words) in NOTICE {
+        let signed_in = frame(locale, &path, &tenant);
+        let nobody = Frame {
+            signed_in_as: None,
+            tenant: None,
+            ..signed_in
+        };
+        let demonstration = Frame {
+            demonstration: true,
+            ..signed_in
+        };
+        let nowhere = Frame {
+            place: Place::Nowhere,
+            ..signed_in
+        };
+        let accounts = |frame: &Frame<'_>| {
+            AccountListPage {
+                tenant: &tenant,
+                rows: &[],
+                parameters: Parameters::default(),
+                window: None,
+                unlinked_tickets: 0,
+            }
+            .render(frame)
+        };
+        let refusal = ErrorPage {
+            kind: ErrorKind::Unauthenticated {
+                help: SignInHelp::Unavailable,
+            },
+            reference: None,
+        };
+        for (what, document) in [
+            ("nobody signed in", refusal.render(&nobody)),
+            ("a page of a tenant", accounts(&signed_in)),
+            ("with demonstration data", accounts(&demonstration)),
+            ("an error page at no address", not_found(&nowhere)),
+        ] {
+            let html = check(&document, locale);
+            let notice = select(&html, "body > section.environment:first-child");
+            assert_eq!(notice.len(), 1, "{what}");
+            assert_eq!(joined_text(notice[0]), words, "{what}");
+            // A region that is named by its title, and static text: it
+            // has no role of its own and takes no focus.
+            assert_eq!(notice[0].value().attr("role"), None, "{what}");
+            assert!(
+                select(
+                    &html,
+                    "section.environment[tabindex], section.environment [tabindex]"
+                )
+                .is_empty(),
+                "{what}"
+            );
+            assert_eq!(
+                texts(&html, "section.environment strong#environment-notice"),
+                [words.split_inclusive(['.', '。']).next().unwrap()],
+                "{what}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_notice_of_demonstration_data_stays_after_the_header() {
+    let tenant = tenant();
+    let path = links::home();
+    let mut frame = frame(Locale::En, &path, &tenant);
+    frame.demonstration = true;
+    let html = check(&not_found(&frame), Locale::En);
+    let order: Vec<(&str, Option<&str>)> = select(&html, "body > *")
+        .into_iter()
+        .map(|element| (element.value().name(), element.value().attr("class")))
+        .collect();
+    assert_eq!(
+        order,
+        [
+            ("section", Some("environment")),
+            ("a", Some("skip-link")),
+            ("header", Some("site-header")),
+            ("p", Some("notice demonstration")),
+            ("main", None),
+            ("footer", Some("site-footer")),
+        ]
+    );
 }

@@ -103,4 +103,8 @@ impl Catalogue for Japanese {
     fn locale(&self) -> Locale {
         Locale::Ja
     }
+
+    fn between_sentences(&self) -> &'static str {
+        ""
+    }
 }
