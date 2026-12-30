@@ -76,7 +76,12 @@ is held by a test of the statement catalogue.
 
 All SQL lives in one catalogue of named statements in
 `bevaring-platform-cloudflare`. Nothing else in the workspace contains
-SQL.
+SQL, and one file, the D1 binder of that crate, reaches the database: it
+asks the environment for it by its name and hands it to nobody. The
+`policy` gate holds that no other product file mentions a way to the
+database, and searches every file but the catalogue for SQL text, in any
+case of the letters and over several lines. That search is a net and not
+a proof ([what is not proven yet](./testing.md#what-is-not-proven-yet)).
 
 - Every data-plane statement binds the tenant as parameter `?1` and
   restricts every table it touches by it.

@@ -248,6 +248,10 @@ The rules between the crates are in
    The script uses an interface of Wrangler that may change with any
    version
    ([ADR 0013](../adr/0013-local-server-through-the-runtimes-interface.md)).
+   Read again, too, the ways in which the platform library hands out a
+   database: in the pinned version they are two functions named `d1`, the
+   general `get_binding` and the macro `query!`. The `policy` gate
+   (`tools/checks/sql.py`) knows them by these names.
 4. One upgrade per change, with what was observed.
 
 **Add or change a workflow of the forge**

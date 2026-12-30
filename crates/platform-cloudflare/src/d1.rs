@@ -1,13 +1,14 @@
 //! Running a query of the catalogue on a D1 database.
 //!
 //! This is the only code of the adapter that cannot run outside the
-//! Workers runtime, and it is kept to the binding of parameters and the
-//! reading of rows. It is exercised by the end-to-end gate.
+//! Workers runtime, and it is kept to asking the environment for the
+//! database, the binding of parameters and the reading of rows. It is
+//! exercised by the end-to-end gate.
 
 use bevaring_backend::ports::PortError;
 use serde::de::DeserializeOwned;
-use worker::D1Database;
 use worker::wasm_bindgen::JsValue;
+use worker::{D1Database, Env};
 
 use crate::sql::{Param, Query, exact_f64};
 use crate::store::{Database, SqlStore, row_mismatch};
@@ -21,10 +22,20 @@ pub struct D1 {
 pub type D1Store = SqlStore<D1>;
 
 impl D1 {
-    /// Wraps a D1 database binding.
-    #[must_use]
-    pub const fn new(database: D1Database) -> Self {
-        Self { database }
+    /// The D1 database that the environment binds under `name`.
+    ///
+    /// This is the only place of the product that asks the platform for a
+    /// database, and this file is the only one that names its type. The
+    /// `policy` gate holds both.
+    ///
+    /// # Errors
+    ///
+    /// The error of the platform, when the environment binds no D1
+    /// database under that name.
+    pub fn from_binding(env: &Env, name: &str) -> worker::Result<Self> {
+        Ok(Self {
+            database: env.d1(name)?,
+        })
     }
 }
 

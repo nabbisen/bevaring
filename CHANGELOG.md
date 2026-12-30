@@ -21,8 +21,9 @@ prefix.
 ### Security
 
 - **The checks of the repository hold more.** They now refuse a statement
-  that does not hold its organization or its person, an IPv6 address of a
-  real machine, and a colour outside the variables of the stylesheet.
+  that does not hold its organization or its person, SQL or a way to the
+  database outside its one place, an IPv6 address of a real machine, and a
+  colour outside the variables of the stylesheet.
 
 ## [0.1.0] - 2026-12-30
 

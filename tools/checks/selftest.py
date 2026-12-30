@@ -111,6 +111,109 @@ class Sql(unittest.TestCase):
         ):
             self.assertIsNone(sql.SQL_TEXT.search(without_comments(line)), line)
 
+    BINDER = "crates/platform-cloudflare/src/d1.rs"
+    ELSEWHERE = "crates/gateway/src/entry.rs"
+
+    # The mentions of a way to the database, and the nearest that is none.
+    MENTIONS = (
+        "D1Database",
+        "D1DatabaseSession",
+        "worker::D1Database",
+        "env.d1(NAME)",
+        "Env::d1(&env, NAME)",
+        "let open = Env::d1;",
+        "context.d1(NAME)",
+        "use worker::d1::D1Result;",
+        "env.get_binding(NAME)",
+        "env.get_binding::<T>(NAME)",
+        'worker::query!(&db, "x")',
+        'query!(db, "x")',
+        "use worker::query;",
+        "use worker::{console_log, query as statement};",
+    )
+    NO_MENTIONS = (
+        "D1",
+        "D1Store",
+        "use bevaring_platform_cloudflare::d1::{D1, D1Store};",
+        "crate::d1::D1",
+        "pub mod d1;",
+        "// the `query!` in a comment",
+        "let a = 1; // env.d1(NAME) and D1Database",
+        "if query != other {}",
+    )
+
+    def test_a_mention_of_a_way_to_the_database_is_found(self) -> None:
+        for line in self.MENTIONS:
+            found = sql.source_findings(self.ELSEWHERE, line + "\n")
+            self.assertTrue(any("way to the database" in finding for finding in found), line)
+        for line in self.NO_MENTIONS:
+            self.assertEqual(sql.source_findings(self.ELSEWHERE, line + "\n"), [], line)
+
+    def test_the_binder_may_mention_every_way(self) -> None:
+        source = "\n".join(self.MENTIONS).replace('"x"', "x")
+        self.assertEqual(sql.source_findings(self.BINDER, source), [])
+
+    def test_a_mention_keeps_its_line(self) -> None:
+        source = "use crate::d1::D1;\n\nfn f(env: &Env) {\n    env.d1(NAME);\n}\n"
+        (finding,) = sql.source_findings(self.ELSEWHERE, source)
+        self.assertTrue(finding.startswith(f"{self.ELSEWHERE}:4: `d1`"), finding)
+
+    # The texts of handoff 003-01, each as the content of a Rust file.
+    LITERALS_FOUND = (
+        'let q = "select name from account";',
+        'const S: &str = "select a AS a \\\n   from account \\\n   where tenant_id = ?1";',
+        '"Insert Into account (name) VALUES (?1)"',
+        '"insert or ignore into account (name) values (?1)"',
+        '"delete\n from account"',
+        '"update account\n set name = ?1"',
+        '"update or replace account set name = ?1"',
+        '"update main.account set name = ?1"',
+        '"update account as a set name = ?1"',
+        '"create unique index i on t (a)"',
+        '"drop trigger t"',
+        '"pragma foreign_keys = on"',
+        'let c = \'"\'; let q = "select a from t";',
+        'let c = \'\\"\'; let q = "select a from t";',
+        'r#"select "name" from account"#',
+        'r"select a from t"',
+        'fn f(x: &\'static str, y: Formatter<\'_>) { let q = "select a from t"; }',
+        'let a = "x // y"; let q = "select a from t";',
+        'let a = 1; // it\'s "quoted\nlet q = "select a from t";',
+        '"Select a file from the list."',
+    )
+    LITERALS_NOT_FOUND = (
+        'let selected = select(&html);',
+        'fn update(&mut self) {}',
+        'const DELETE: &str = "delete";',
+        'self.update(); self.set(1);',
+        'let chosen = select(&html); let from = 1;',
+        'let a = select(&html, "a"); let b = String::from("x");',
+        '"could not update the account"',
+        '"selected from"',
+        '// "select a from t"',
+    )
+
+    def test_a_text_literal_that_reads_as_sql_is_found(self) -> None:
+        for source in self.LITERALS_FOUND:
+            found = sql.source_findings(self.ELSEWHERE, source + "\n")
+            self.assertTrue(any("text literal reads as SQL" in finding for finding in found), source)
+        for source in self.LITERALS_NOT_FOUND:
+            self.assertEqual(sql.source_findings(self.ELSEWHERE, source + "\n"), [], source)
+
+    def test_the_catalogue_holds_sql(self) -> None:
+        self.assertEqual(sql.source_findings(sql.CATALOGUE, 'const S: &str = "SELECT a FROM t";\n'), [])
+
+    def test_a_block_comment_is_found_and_a_comment_sign_in_a_text_is_none(self) -> None:
+        (finding,) = sql.source_findings(self.ELSEWHERE, "let a = 1; /* hidden */\n")
+        self.assertIn("block comment", finding)
+        for source in ('let a = "/*";', "// a /* in a line comment", 'let a = r"/*";', "let a = '/'; let b = '*';"):
+            self.assertEqual(sql.source_findings(self.ELSEWHERE, source + "\n"), [], source)
+
+    def test_a_text_literal_that_does_not_end_is_found(self) -> None:
+        for source in ('let a = "never closed;', 'let a = r#"never closed";'):
+            (finding,) = sql.source_findings(self.ELSEWHERE, source + "\n")
+            self.assertIn("does not end", finding)
+
     def test_migration_names(self) -> None:
         self.assertTrue(sql.MIGRATION_NAME.match("0001_foundation.sql"))
         self.assertIsNone(sql.MIGRATION_NAME.match("1_foundation.sql"))

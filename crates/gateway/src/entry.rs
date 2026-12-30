@@ -90,8 +90,8 @@ async fn fetch(
         &setting(&env, DEVELOPMENT_USER_VARIABLE),
         &setting(&env, DEVELOPMENT_KEY_VARIABLE),
     )
-    .and_then(|config| match env.d1(DATABASE_BINDING) {
-        Ok(database) => Ok((config, D1Store::new(D1::new(database)))),
+    .and_then(|config| match D1::from_binding(&env, DATABASE_BINDING) {
+        Ok(database) => Ok((config, D1Store::new(database))),
         Err(_) => Err(ConfigError::DatabaseMissing),
     });
 
