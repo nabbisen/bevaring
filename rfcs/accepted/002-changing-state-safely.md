@@ -1,10 +1,11 @@
 # RFC 002 — Changing state safely
 
-**Status.** Proposed.
+**Status.** Accepted.
 **Tracks.** Milestone 0.2.0 of the [roadmap](../../ROADMAP.md), scope
-item 1. Proposed exit criterion 7, except the limit for the time a
-session is not used, which is an [open question](#open-questions) for the
-project owner. Exit criterion 4 for the control plane. The ground for
+item 1. Proposed exit criterion 7, as far as milestone 0.2.0 builds it:
+the limit for the time a session is not used comes with real sign-in, in
+milestone 0.4.0, by [the owner's decision](#open-questions). Exit
+criterion 4 for the control plane. The ground for
 exit criterion 5 and proposed criterion 8, which the first change of a
 tenant's records completes. The first half of proposed criterion 10.
 Requirements SEC-AUTH-01; SEC-AUTH-03 in the part a local server can
@@ -19,9 +20,17 @@ sessions, the anti-forgery token), `bevaring-ui` and `bevaring-i18n`
 environment), migration `0002`, `tools/seed.py`, the end-to-end gate, the
 design pages for architecture, security, tenancy, the interface, testing
 and the domain model, ADR 0007, and two new decision records.
-**Approval.** This RFC needs the project owner's approval: it changes the
-security boundary. It brings the first requests that change something,
-sessions, a new cookie and the audit record. It is not accepted.
+**Approval.** This RFC changes the security boundary, and so needed the
+project owner's approval: it brings the first requests that change
+something, sessions, a new cookie and the audit record. **The project
+owner approved it on 2026-12-30**, and decided with it that the limit
+for the time a session is not used is built with real sign-in, in
+milestone 0.4.0. Design: the architect, after the draft was read by an
+automated reader that did not write it
+([validation record](../../docs/src/design/validation.md), Run 7). The
+decisions are recorded as
+[ADR 0014](../../docs/src/adr/0014-sessions-on-the-server.md) and
+[ADR 0015](../../docs/src/adr/0015-a-change-and-its-audit-event-are-one-batch.md).
 
 ## Summary
 
@@ -65,8 +74,10 @@ browser's cookies.
 5. **The defence against forged requests**: two controls.
 6. **The form pattern**: check, change, record, redirect.
 
-It is delivered in four units, each a handoff of its own, written when
-this RFC is accepted. The trunk passes every gate after each.
+It is delivered in four units, each a handoff of its own, in
+`rfcs/handoffs/002-changing-state-safely/`. A handoff is written when
+the units it depends on are on `main`. The trunk passes every gate after
+each.
 
 | Unit | Delivers | Can be shown |
 |---|---|---|
@@ -609,7 +620,8 @@ nothing to end.
 which is a new session token at every sign-in and the end of the session
 it replaces; for expiry, which is the lifetime; for invalidation on the
 server; and for the defence against forgery. A limit for the time a
-session is not used is an [open question](#open-questions). SEC-AUD-01
+session is not used is built with real sign-in, in milestone 0.4.0, by
+[the owner's decision](#open-questions). SEC-AUD-01
 is met for changes: an attempt that was refused is in the log and not in
 the audit record.
 
@@ -684,11 +696,16 @@ defects with the check that caught each, and the pictures.
     redirects to another;
   - the domain model, the testing page, the guides.
   The validation record gets a run for what the units prove.
-- **Decision records.** Two are written with the acceptance: sessions on
-  the server and how a request finds one; a change and its event as one
-  batch. **ADR 0007 is amended** in the same change: its point 5 says
-  that opening the link sets the cookie, and its point 7 that one
-  address is answered before sign-in. Both become untrue.
+- **Decision records.** Two were written with the acceptance:
+  [ADR 0014](../../docs/src/adr/0014-sessions-on-the-server.md), sessions
+  on the server and how a request finds one, and
+  [ADR 0015](../../docs/src/adr/0015-a-change-and-its-audit-event-are-one-batch.md),
+  a change and its event as one batch.
+  [ADR 0007](../../docs/src/adr/0007-authentication-by-openid-connect.md)
+  says which of its parts ADR 0014 supersedes: its point 5 says that
+  opening the link sets the cookie, and its point 7 that one address is
+  answered before sign-in. Both become untrue with unit U3, and stay
+  true until then.
 - **Dependencies.** SHA-256 and HMAC from the RustCrypto project, in the
   gateway. Hexadecimal text needs no library. The random bytes come from
   the source the runtime already gives the identifiers. No service of
@@ -696,36 +713,33 @@ defects with the check that caught each, and the pictures.
 
 ## Open questions
 
-| Question | Who decides | Blocks |
+| Question | Who decides | State |
 |---|---|---|
-| The approval of this RFC | The project owner | Every unit |
-| **A limit for the time a session is not used.** [ADR 0007](../../docs/src/adr/0007-authentication-by-openid-connect.md) places it in milestone 0.2.0, and this RFC does not build it. See below | The project owner | The words of the acceptance, ADR 0007 and criterion 7. Not the units |
-| Exit criteria 7, 8 and 10 of the milestone are proposals. Criterion 7 needs its one exception written out: the request that signs in carries the key in place of a session and a token | The project owner | The words of the acceptance, not the design |
-| Who implements, and whether the team first reads the foundation critically | The project owner | The first handoff |
-| Twelve hours as the lifetime | The architect; the owner may object. Decided again with real sign-in | Nothing |
-| Whether a hosted database behaves like the local one for triggers and batches | Nobody yet: it needs a hosted environment. A probe is proposed to the owner | Nothing in 0.2.0; milestone 0.4.0 |
+| The approval of this RFC | The project owner | **Decided on 2026-12-30:** approved |
+| **A limit for the time a session is not used.** [ADR 0007](../../docs/src/adr/0007-authentication-by-openid-connect.md) placed it in milestone 0.2.0 | The project owner | **Decided on 2026-12-30:** with real sign-in, in milestone 0.4.0. See below, and [ADR 0014](../../docs/src/adr/0014-sessions-on-the-server.md) |
+| Exit criteria 7, 8 and 10 of the milestone are proposals. Criterion 7 names its one exception: the request that signs in carries the key in place of a session and a token | The project owner | Open. It concerns the words of the roadmap, not the design, and blocks no unit |
+| Who implements, and whether the team first reads the foundation critically | The project owner | Open. The handoffs are written for whoever the owner names |
+| Twelve hours as the lifetime | The architect; the owner may object. Decided again with real sign-in | Decided by the architect |
+| Whether a hosted database behaves like the local one for triggers and batches | Nobody yet: it needs a hosted environment. A probe is proposed to the owner | Open. It blocks nothing in 0.2.0; it matters for milestone 0.4.0 |
 
-**The limit for an unused session, as a decision.**
+**The limit for an unused session, as it was decided.** The project
+owner chose option A on 2026-12-30.
 
 - *What it is.* A session that is not used for some time ends, however
   long its lifetime still is.
-- *Option A, recommended: with real sign-in, in 0.4.0.* ADR 0007 and
-  criterion 7 are amended to say "lifetime" for 0.2.0. A session of
-  0.2.0 exists on a developer's machine only, lasts twelve hours at
-  most, and ends with the run of the server.
-  *Drawback:* an accepted decision is changed after one day.
+- *Option A, chosen: with real sign-in, in 0.4.0.* A session of 0.2.0
+  exists on a developer's machine only, lasts twelve hours at most, and
+  ends with the run of the server.
+  *Drawback:* a decision record changed one day after it was accepted.
   *Risk:* small while no environment is hosted. A session that was left
   open in a browser stays usable for up to twelve hours, on that
   machine.
-- *Option B: now.* Every request of a session writes when it was last
-  used, or does so at most once in some minutes.
-  *Drawback:* a request that reads then changes something. Invariant 1,
-  "only a `POST` changes anything", gets an exception, and so does
-  invariant 2, because such a write has no audit event. The gate that
-  compares the database before and after reading has to know the
-  exception.
-  *Risk:* the first design of the write path carries an exception from
-  its first day.
-- *If the decision waits.* The units can be built either way: the limit
-  is one column and one condition of the lookup. What waits is the
-  wording of the acceptance.
+- *Option B, not chosen: now.* Every request of a session would write
+  when it was last used, or do so at most once in some minutes.
+  *Drawback:* a request that reads would then change something.
+  Invariant 1, "only a `POST` changes anything", would get an exception,
+  and so would invariant 2, because such a write has no audit event.
+- *What the choice leaves for 0.4.0.* The limit is one column and one
+  condition of the lookup. Real sign-in decides how the time of the last
+  use is written without breaking the two invariants, or states the
+  exception and what holds it.

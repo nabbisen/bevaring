@@ -46,13 +46,13 @@ The next free number is **003**.
 
 ### Accepted
 
-None.
+| RFC | Title | Milestone | Implementation |
+|---|---|---|---|
+| [002](./accepted/002-changing-state-safely.md) | Changing state safely | 0.2.0 | By the development team, in four units. The handoffs are in [`handoffs/002-changing-state-safely/`](./handoffs/002-changing-state-safely/) |
 
 ### Proposed
 
-| RFC | Title | Milestone | Waits for |
-|---|---|---|---|
-| [002](./proposed/002-changing-state-safely.md) | Changing state safely | 0.2.0 | The project owner's approval: it changes the security boundary |
+None.
 
 The roadmap lists the RFCs that are planned for the next milestones;
 each is written when its milestone is next.

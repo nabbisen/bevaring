@@ -20,7 +20,7 @@ dates. A milestone is finished when its exit criteria are met
 | Milestone | Name | What a person can do when it is finished | Built by | State |
 |---|---|---|---|---|
 | **0.1.0** | Foundation | Run the product locally and see one explained signal on demonstration data, in Japanese and English | Architect | **Released** on 2026-12-30, as the tag `0.1.0`, with the owner's authorization |
-| **0.2.0** | Evidence in | Import accounts and support tickets, see them on the timeline with their origin, and correct what could not be matched | Development team | **Authorized** on 2026-12-29. Its RFCs are being written. Amendments are proposed. |
+| **0.2.0** | Evidence in | Import accounts and support tickets, see them on the timeline with their origin, and correct what could not be matched | Development team | **Authorized** on 2026-12-29. Its first RFC is accepted and handed to the team; the others are being written. Amendments are proposed. |
 | **0.3.0** | Decide and act | Assess a signal, accept a recommendation, and track the action that follows | Development team | Proposed |
 | **0.4.0** | Real users | Sign in with an identity provider, invite colleagues, and use a hosted environment | Development team | Proposed |
 | **0.5.0** | Pilot readiness | Run a pilot with a design partner on their real data, under agreed rules | Development team | Proposed |
@@ -168,9 +168,8 @@ account is visible and correctable.
    development sign-in; anti-forgery protection; the pattern for forms
    (validate, change, record, redirect); audit events written in the same
    atomic batch as the change. Everything after this depends on it.
-   Proposed as
-   [RFC 002](./rfcs/proposed/002-changing-state-safely.md), which waits
-   for the owner's approval.
+   [RFC 002](./rfcs/accepted/002-changing-state-safely.md), accepted on
+   2026-12-30 with the owner's approval.
 2. **Import of accounts and support tickets from CSV.** Upload, raw file
    kept in object storage, an ingestion job, asynchronous processing
    through a queue, normalization, deduplication, and a report of what
@@ -214,9 +213,15 @@ browser.
 
 7. *Proposed.* A request that changes something is refused when it
    carries no session of a signed-in person, when it comes from another
-   origin, and when it lacks the anti-forgery token of that session. A
-   session ends when the person signs out and when its limits pass.
-   Tests show each ([SEC-AUTH-03](./docs/src/requirements/security.md)).
+   origin, and when it lacks the anti-forgery token of that session.
+   The one exception is the request that signs in, which carries the key
+   of the run in place of a session and a token. A session ends when the
+   person signs out, when the same browser signs in again, and when its
+   lifetime passes. Tests show each
+   ([SEC-AUTH-03](./docs/src/requirements/security.md)). A limit for the
+   time a session is not used is built with real sign-in, in milestone
+   0.4.0: the owner's decision of 2026-12-30
+   ([ADR 0014](./docs/src/adr/0014-sessions-on-the-server.md)).
 8. *Proposed.* A person without the permission cannot change anything by
    sending requests directly; tests show it.
 9. *Proposed.* A file has a largest size and a largest number of rows. A
@@ -295,7 +300,9 @@ environment.
 
 1. **Sign-in through OpenID Connect**, as designed in
    [ADR 0007](./docs/src/adr/0007-authentication-by-openid-connect.md).
-   Development sign-in stays possible on a developer's machine only.
+   Development sign-in stays possible on a developer's machine only. A
+   session then also ends when it is not used for a set time
+   ([ADR 0014](./docs/src/adr/0014-sessions-on-the-server.md)).
 2. **Organizations and members.** Creating a tenant; invitations;
    assigning roles and account scopes; ending a membership. The workflow
    of the organization administrator.
@@ -385,18 +392,11 @@ it is needed.
 ## What the owner is asked to decide now
 
 Milestone 0.1.0 is released. Milestone 0.2.0 is authorized, and its
-first RFC is proposed. Three things wait for the owner now:
+first RFC is accepted. Two things wait for the owner now:
 
 1. **The amendments to milestone 0.2.0**, exit criteria 7 to 12 in its
    section: to confirm them, change them or strike them.
-2. **RFC 002, "Changing state safely".** It changes a security boundary
-   and so needs the owner's approval before anybody implements it. It
-   also asks for one decision of its own. An accepted decision record
-   ([ADR 0007](./docs/src/adr/0007-authentication-by-openid-connect.md))
-   places the limit for the time a session is not used in 0.2.0; the RFC
-   recommends building it with real sign-in, in 0.4.0, and says what
-   each choice costs.
-3. **A measurement on the real platform before 0.4.0.** With workflow
+2. **A measurement on the real platform before 0.4.0.** With workflow
    first, two milestones are designed on platform behaviour that only a
    hosted environment can show. A small probe would measure it while it
    can still shape the design of ingestion: a program of its own, not
@@ -417,3 +417,4 @@ named there.
 | 2026-12-30 | Before the release of 0.1.0, the foundation was audited for security and its pages were looked at in a browser; what was found is corrected and recorded as Runs 5 and 6 of the validation record. 0.2.0: exit criterion 12 as a proposed amendment (a gate that lays the pages out). The owner raised whether Bevaring should run on a second platform or be self-hosted; it is recorded as DEC-20, with the point at which it has to be decided. | The corrections are the architect's. The amendment is proposed and not authorized yet. |
 | 2026-12-30 | RFC 002 is proposed for scope item 1 of 0.2.0. Its design was read by an automated reader that did not write it, and what the design rests on was measured (validation record, Run 7). It waits for the owner's approval | Proposal; not yet authorized |
 | 2026-12-30 | Milestone 0.1.0 is released as the tag `0.1.0` | The project owner |
+| 2026-12-30 | RFC 002 is accepted. The limit for the time a session is not used moves from 0.2.0 to 0.4.0, with real sign-in (ADR 0014). Exit criterion 7 of 0.2.0, still a proposed amendment, is worded accordingly and names its one exception | The project owner approved the RFC and decided the limit |

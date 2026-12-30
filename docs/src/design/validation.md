@@ -662,8 +662,8 @@ the runtime's own answers, which are plain comparisons with the table.
 
 ### Question
 
-[RFC 002](https://github.com/nabbisen/bevaring/blob/main/rfcs/proposed/002-changing-state-safely.md)
-proposes the first requests that change something. Its design rests on
+[RFC 002](https://github.com/nabbisen/bevaring/blob/main/rfcs/accepted/002-changing-state-safely.md)
+designs the first requests that change something. Its design rests on
 what a browser sends with a form, on what the local runtime hands to the
 Worker, and on what the local database does with a batch and with a
 trigger. Which of these are facts?

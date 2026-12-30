@@ -45,6 +45,8 @@
   - [0011 Identifiers and time](./adr/0011-identifiers-and-time.md)
   - [0012 Quality gates as code](./adr/0012-quality-gates-as-code.md)
   - [0013 The local server through the runtime's interface](./adr/0013-local-server-through-the-runtimes-interface.md)
+  - [0014 Sessions on the server](./adr/0014-sessions-on-the-server.md)
+  - [0015 A change and its audit event are one batch](./adr/0015-a-change-and-its-audit-event-are-one-batch.md)
 
 # Build and steer
 

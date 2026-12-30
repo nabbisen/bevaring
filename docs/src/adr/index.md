@@ -16,13 +16,15 @@ How records are written and changed is itself a decision:
 | [0004](0004-server-rendered-html.md) | Pages are HTML rendered on the server, without client-side script | Accepted |
 | [0005](0005-typed-message-catalogue.md) | Japanese and English texts live in a typed message catalogue | Accepted |
 | [0006](0006-tenant-data-placement.md) | Tenant data is placed in one shared database with structural tenant keys | Accepted |
-| [0007](0007-authentication-by-openid-connect.md) | People sign in through OpenID Connect; Bevaring stores no credentials | Accepted |
+| [0007](0007-authentication-by-openid-connect.md) | People sign in through OpenID Connect; Bevaring stores no credentials | Accepted; superseded in part by 0014 |
 | [0008](0008-separate-records-for-the-evidence-chain.md) | Evidence, signal, assessment, recommendation and action are separate records | Accepted |
 | [0009](0009-workspace-layout.md) | Six crates with one direction of dependency | Accepted |
 | [0010](0010-versioning-and-releases.md) | Versions, releases and the schedule without a calendar | Accepted |
 | [0011](0011-identifiers-and-time.md) | Identifiers are UUIDs of version 7; time is an instant in UTC | Accepted |
 | [0012](0012-quality-gates-as-code.md) | The quality gates are code, and the same code runs everywhere | Accepted |
 | [0013](0013-local-server-through-the-runtimes-interface.md) | The tools start the local server through the runtime's interface for programs | Accepted |
+| [0014](0014-sessions-on-the-server.md) | A session is a record on the server, found by a keyed digest of its token | Accepted |
+| [0015](0015-a-change-and-its-audit-event-are-one-batch.md) | A change and its audit event are one atomic batch, the event first | Accepted |
 
 ## Who decides
 

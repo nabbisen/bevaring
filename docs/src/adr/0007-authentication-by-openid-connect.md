@@ -84,6 +84,23 @@ a run ([validation record](../design/validation.md), Run 3). A cookie is
 what such a page cannot supply. The check of the host stays, as a guard
 against publishing a local server under another name.
 
+## Superseded in part
+
+[ADR 0014](0014-sessions-on-the-server.md), of 2026-12-30, supersedes
+three things of this record. Everything else stands.
+
+- **Where the limit for an unused session is built**: with real sign-in,
+  in milestone 0.4.0, and not in milestone 0.2.0 as the paragraph after
+  point 4 says. The project owner decided it on 2026-12-30.
+- **Point 5**, from the unit that builds sessions on: opening the link
+  no longer exchanges the key for a cookie. It opens a page whose button
+  starts a session.
+- **Point 7**, in the sentence about the one address that is answered
+  before anybody is signed in: there are several, a closed list.
+
+Until that unit is on `main`, the product is as this record describes
+it.
+
 ## Consequences
 
 - No credential is stored, so none can leak from Bevaring.
