@@ -708,8 +708,13 @@ defects with the check that caught each, and the pictures.
   true until then.
 - **Dependencies.** SHA-256 and HMAC from the RustCrypto project, in the
   gateway. Hexadecimal text needs no library. The random bytes come from
-  the source the runtime already gives the identifiers. No service of
-  the platform is added.
+  the source the runtime already gives the identifiers. To call it, the
+  gateway depends on `getrandom` directly; the library is in the lock
+  file already, through the identifiers. No service of the platform is
+  added. (The sentence on `getrandom` was added on 2026-12-30: the team
+  tried the two assumed facts of this RFC before the first unit, found
+  both to hold in the local runtime, and found this dependency
+  missing from the list.)
 
 ## Open questions
 

@@ -54,6 +54,13 @@ by nobody.
   checks, migration tests against a copy of real schema history, and load
   tests are added by the milestones that need them.
 
+## Superseded in part
+
+[ADR 0016](0016-which-gates-run-where.md), of 2026-12-30, supersedes the
+second sentence of point 1. Before a push, a developer runs the gates
+that the change touches; continuous integration runs all of them on
+every push. Everything else of this record stands.
+
 ## Alternatives considered
 
 - **Gates defined in the continuous integration configuration.** They

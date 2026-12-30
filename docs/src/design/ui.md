@@ -119,7 +119,7 @@ The baseline is WCAG 2.2, level AA.
 |---|---|
 | Native HTML first: landmarks, headings in order, lists, tables with captions and header cells | The page tests check every page |
 | Works without script | There is no script ([ADR 0004](../adr/0004-server-rendered-html.md)) |
-| Keyboard operation with a visible focus | Only links exist so far; the focus style is in the stylesheet |
+| Keyboard operation with a visible focus | Links, and the region of a table that scrolls, take focus so far; the focus style is in the stylesheet |
 | Contrast of text and of meaningful graphics | The `policy` gate computes the ratios of the stylesheet, in both colour schemes |
 | No meaning by colour alone | States have a symbol and a text |
 | Text can be enlarged, and the page does not scroll sideways | Relative units, and the rules of [narrow windows and large text](#narrow-windows-and-large-text). Measured in a browser before a release; no gate renders the pages yet |

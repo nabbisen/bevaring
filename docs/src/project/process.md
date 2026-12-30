@@ -118,7 +118,10 @@ passes on the commit that is tagged.
 
 1. every acceptance criterion of the handoff is met, with a test or an
    observation that proves it;
-2. `python3 -B tools/gate.py` passes on the commit that is handed in;
+2. every gate passes in continuous integration on the commit that is
+   handed in; before the push, the gates the change touches passed on
+   the developer's machine
+   ([ADR 0016](../adr/0016-which-gates-run-where.md));
 3. the documents the handoff names are updated in the same unit;
 4. `CHANGELOG.md` has an entry when the change is visible to a user or an
    operator;

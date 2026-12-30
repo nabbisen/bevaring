@@ -24,10 +24,12 @@ time, as issues or as small pull requests.
 
 1. Set up and run the project as the
    [development guide](./docs/src/project/development.md) describes.
-2. Run every gate, and make them pass:
+2. Run the gates that your change touches, and make them pass. The
+   development guide says which they are. Continuous integration runs
+   all of them on your pull request.
 
    ```sh
-   python3 -B tools/gate.py
+   python3 -B tools/gate.py policy fmt
    ```
 
 3. Keep one purpose per commit and per pull request. Say what changes and

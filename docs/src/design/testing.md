@@ -89,6 +89,10 @@ A check that always passes proves nothing.
 | Upgrade of an existing database by a new migration | There is one migration | The second migration (0.2.0) |
 | Use with a screen reader and with keyboard only, by a person | Needs a person and a plan | Pilot preparation (0.5.0) |
 | The layout of a page: that it fits a narrow window and breaks no word | No gate lays a page out. It was measured by hand in one browser engine ([validation record](./validation.md), Run 5) | A gate in 0.2.0 (exit criterion 12 of the roadmap); until then a look before every release |
+| A tenant predicate that a statement widens again, by `OR` | The test that reads the catalogue looks for the predicate's text. The tests with two tenants catch such a statement | [RFC 003](https://github.com/nabbisen/bevaring/blob/main/rfcs/proposed/003-the-foundation-after-its-first-reading.md) |
+| SQL text in lower case outside the catalogue; a statement handed to the database by another call than `prepare` | The check looks for upper-case SQL and for that one call | RFC 003 |
+| An IPv6 address of a real machine in a committed file | The check knows IPv4 addresses only | RFC 003 |
+| The contrast of a colour that is written by name or as a function, outside the variables of the stylesheet | The check refuses such a colour only when it is written with `#` | RFC 003 |
 | Behaviour at a realistic volume of evidence | Needs agreed volumes ([DEC-09](../requirements/open-decisions.md)) | Before the pilot |
 | That the tests would notice a changed line of product code (mutation testing) | Considered; costly to run | A decision of a later milestone |
 

@@ -25,8 +25,11 @@ review in this table.
   that is a question to the architect and not a choice.
 - **A unit changes what its handoff names**, and nothing else. A defect
   found on the way that is not part of the unit is reported.
-- **The trunk passes every gate after every push**:
-  `python3 -B tools/gate.py`.
+- **The trunk passes every gate after every push**, in continuous
+  integration. Before a push, the gates that the change touches are run
+  on the developer's machine; the
+  [development guide](../../../docs/src/project/development.md#the-gates)
+  says which they are.
 - **A new check is shown to fail.** For each test or check that a unit
   adds, the defect it guards against is put back once, the check is seen
   to fail, and the file is restored. The review request says which.

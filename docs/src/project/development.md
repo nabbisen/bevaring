@@ -99,9 +99,27 @@ plain Rust; debug it natively, in a test.
 
 ## The gates
 
-A change is ready to be pushed when `python3 -B tools/gate.py` ends with
-every gate `PASSED`. Continuous integration runs the same program
-([ADR 0012](../adr/0012-quality-gates-as-code.md)).
+Continuous integration runs every gate on every push, with the same
+program ([ADR 0012](../adr/0012-quality-gates-as-code.md)). Its result on
+a commit is what counts.
+
+**Before a push, run the gates that your change touches**, and read the
+run of continuous integration to its end afterwards
+([ADR 0016](../adr/0016-which-gates-run-where.md)):
+
+| You changed | Run before the push |
+|---|---|
+| Anything | `policy` and `fmt`. They need no build |
+| Rust code of a crate | `lint` and `test`. For a quick loop on one crate, `cargo clippy -p` and `cargo test -p` |
+| What the Worker serves: a crate, `public/`, `migrations/`, `wrangler.jsonc` | `wasm` and `e2e` as well |
+| The tools that start or test the local server: `tools/dev.py`, `tools/serve.mjs`, `tools/common.py`, `tools/e2e.py` | `e2e` |
+| A check of the `policy` gate, under `tools/checks/` | `policy`, and the checks' own tests: `python3 -B -m unittest tools/checks/selftest.py` |
+| A document: `docs/`, `rfcs/`, a Markdown file at the root, or the documentation of a public item | `docs` |
+| A dependency: a `Cargo.toml`, `Cargo.lock`, `deny.toml` | `deny`, and what the first rows say for the crates concerned |
+| A pinned version, in `tools/versions.toml` | Every gate |
+
+A gate that is not in your row runs in continuous integration, on the
+commit you pushed.
 
 On your machine, the gates that compile run under a guard
 (`tools/heavy.py`): at the lowest priority, on at most half of the cores,
@@ -250,5 +268,6 @@ The rules between the crates are in
 | "The development user is not an active user in this database" | The local database is empty or was replaced. Run `python3 -B tools/dev.py seed`. With `--as inactive` this answer is the demonstration. |
 | The server prints no sign-in link | It could not start. The server says why, and the tool ends with a failure at once. A server that says nothing for two minutes is stopped by the tool. |
 | A change to the code does not show in the browser | The server serves what was built when it started. Run `python3 -B tools/dev.py build`, then start the server again and open the new link. |
-| A gate waits a long time before it starts | The guard waits until the machine is cool and not busy. It says so while it waits. |
+| A gate waits a long time before it starts | The guard waits until the machine is cool and not busy. It says so while it waits. On a machine that other work keeps hot this can take many minutes. Run only the gates your change touches ([The gates](#the-gates)). |
+| `setup` warns that the install scripts of `esbuild` and `workerd` were not run | Seen with npm 12. The pinned tools work without those scripts: the gates pass. Nothing needs to be done. |
 | Every result says "Data may be out of date" | The demonstration data was loaded more than three days ago. The results show the state at that time, as they would for a source that stopped delivering. `python3 -B tools/dev.py seed` loads fresh data; `reset` deletes the database. |

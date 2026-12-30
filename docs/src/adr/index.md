@@ -21,10 +21,11 @@ How records are written and changed is itself a decision:
 | [0009](0009-workspace-layout.md) | Six crates with one direction of dependency | Accepted |
 | [0010](0010-versioning-and-releases.md) | Versions, releases and the schedule without a calendar | Accepted |
 | [0011](0011-identifiers-and-time.md) | Identifiers are UUIDs of version 7; time is an instant in UTC | Accepted |
-| [0012](0012-quality-gates-as-code.md) | The quality gates are code, and the same code runs everywhere | Accepted |
+| [0012](0012-quality-gates-as-code.md) | The quality gates are code, and the same code runs everywhere | Accepted; superseded in part by 0016 |
 | [0013](0013-local-server-through-the-runtimes-interface.md) | The tools start the local server through the runtime's interface for programs | Accepted |
 | [0014](0014-sessions-on-the-server.md) | A session is a record on the server, found by a keyed digest of its token | Accepted |
 | [0015](0015-a-change-and-its-audit-event-are-one-batch.md) | A change and its audit event are one atomic batch, the event first | Accepted |
+| [0016](0016-which-gates-run-where.md) | Before a push, the gates a change touches; continuous integration runs all of them | Accepted |
 
 ## Who decides
 

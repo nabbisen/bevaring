@@ -80,7 +80,11 @@ SQL.
 
 - Every data-plane statement binds the tenant as parameter `?1` and
   restricts every table it touches by it. A test reads every statement
-  of the catalogue and fails when one does not.
+  of the catalogue for that predicate. It looks for the predicate's
+  text, and does not yet see a condition that widens it again, such as
+  one joined by `OR`; the tests with two tenants, below, do. Closing
+  that is
+  [RFC 003](https://github.com/nabbisen/bevaring/blob/main/rfcs/proposed/003-the-foundation-after-its-first-reading.md).
 - The same statements run in two places: on D1 inside the Worker, and on
   SQLite in native tests, against the same migration files. The native
   tests fill **two tenants**, which share identifiers on purpose, and

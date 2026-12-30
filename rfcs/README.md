@@ -42,7 +42,7 @@ The fixed forms of an RFC, a handoff, a review request and a review are in
 
 ## Index
 
-The next free number is **003**.
+The next free number is **004**.
 
 ### Accepted
 
@@ -52,7 +52,9 @@ The next free number is **003**.
 
 ### Proposed
 
-None.
+| RFC | Title | Milestone | Waits for |
+|---|---|---|---|
+| [003](./proposed/003-the-foundation-after-its-first-reading.md) | The foundation after its first reading | 0.2.0, proposed | The project owner's confirmation that it is part of the milestone |
 
 The roadmap lists the RFCs that are planned for the next milestones;
 each is written when its milestone is next.
