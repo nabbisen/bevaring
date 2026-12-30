@@ -184,11 +184,13 @@ account is visible and correctable.
    authorized person, with history. Nothing is ever linked by a guess.
 5. **Working with lists.** Filter, sort order and paging of the account
    list and the timeline, as part of the address.
-6. *Proposed on 2026-12-30; awaits the owner's confirmation.*
-   **Corrections of the foundation** that its first reading by the
+6. **Corrections of the foundation** that its first reading by the
    development team found: four checks that hold less than they say,
-   and one page that says a thing twice.
-   [RFC 003](./rfcs/proposed/003-the-foundation-after-its-first-reading.md).
+   and one page that says a thing twice. Added on 2026-12-30 and
+   confirmed by the owner on the same day.
+   [RFC 003](./rfcs/accepted/003-the-foundation-after-its-first-reading.md),
+   one unit, built after the first unit of RFC 002 and before its
+   second.
 
 **Not in scope.** Connectors to external systems; stored signals;
 assessment and action; real sign-in; AI.
@@ -398,18 +400,15 @@ it is needed.
 ## What the owner is asked to decide now
 
 Milestone 0.1.0 is released. Milestone 0.2.0 is authorized, and its
-first RFC is accepted. Two things wait for the owner now:
+first two RFCs are accepted. One thing waits for the owner now:
 
-1. **Scope item 6 of milestone 0.2.0**, the corrections of the
-   foundation: to confirm it, change it or strike it. Until then RFC 003
-   stays a proposal and nobody builds it.
-2. **A measurement on the real platform before 0.4.0.** With workflow
-   first, two milestones are designed on platform behaviour that only a
-   hosted environment can show. A small probe would measure it while it
-   can still shape the design of ingestion: a program of its own, not
-   the product, with fictional data, run on the owner's account and
-   removed afterwards. The architect recommends it. It needs the owner's
-   account, and so the owner's decision.
+**A measurement on the real platform before 0.4.0.** With workflow
+first, two milestones are designed on platform behaviour that only a
+hosted environment can show. A small probe would measure it while it
+can still shape the design of ingestion: a program of its own, not the
+product, with fictional data, run on the owner's account and removed
+afterwards. The architect recommends it. It needs the owner's account,
+and so the owner's decision.
 
 The questions of the discovery track, above, are needed by the points
 named there.
@@ -427,3 +426,4 @@ named there.
 | 2026-12-30 | RFC 002 is accepted. The limit for the time a session is not used moves from 0.2.0 to 0.4.0, with real sign-in (ADR 0014). Exit criterion 7 of 0.2.0, then still a proposed amendment, is worded accordingly and names its one exception | The project owner approved the RFC and decided the limit |
 | 2026-12-30 | The amendments to milestone 0.2.0 are confirmed: exit criteria 7 to 12 | The project owner |
 | 2026-12-30 | The development team read the foundation before building on it and found five things to correct. They are proposed as scope item 6 of 0.2.0 (RFC 003). Which gates run before a push was decided again (ADR 0016) | Proposal; not yet authorized |
+| 2026-12-30 | Scope item 6 of 0.2.0, the corrections of the foundation, is confirmed. RFC 003 is accepted, after each of its rules was tried on the files and the design was read by a reader that did not write it. The trial and the readings changed every one of the five corrections; the rule for the key of a statement was written four times, and is a grammar now | The project owner confirmed the scope item. The architect approved the design |

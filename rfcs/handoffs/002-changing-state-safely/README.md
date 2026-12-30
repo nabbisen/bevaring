@@ -10,9 +10,14 @@ can be built and reviewed alone.
 | Unit | Handoff | Depends on | State |
 |---|---|---|---|
 | 002-01 | [The notice of the environment](./01-the-notice-of-the-environment.md) | — | Ready. Not started |
-| 002-02 | Migration `0002`, the statements that change, the batch and the rules of the catalogue | — | Not written yet |
+| 002-02 | Migration `0002`, the statements that change, the batch and the rules of the catalogue | [003-01](../003-the-foundation-after-its-first-reading/README.md) | Not written yet |
 | 002-03 | The pipeline for `POST`, sessions, the two addresses of sign-in | 002-01, 002-02 | Not written yet |
 | 002-04 | The anti-forgery token, signing out, the pages of every refusal | 002-03 | Not written yet |
+
+Unit 003-01 is the one unit of
+[RFC 003](../../accepted/003-the-foundation-after-its-first-reading.md):
+it corrects checks of the foundation, and it is built after 002-01 and
+before 002-02, which adds rules to the tests that it rewrites.
 
 A handoff is written when the units it depends on are on `main`, so that
 it can name what is there. The architect records the outcome of each
