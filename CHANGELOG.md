@@ -18,6 +18,14 @@ prefix.
   data must not be entered. While the link that skips to the main content
   has focus, it now stands below this notice and not over the page.
 
+### Changed
+
+- **The account page says the rule on unlinked tickets once.** Under "What
+  this signal does not tell you", when support tickets of your
+  organization are linked to no account, the page now states the rule and
+  then their number, where it said the rule twice. In Japanese, no space
+  stands between the two sentences any more.
+
 ### Security
 
 - **The checks of the repository hold more.** They now refuse a statement

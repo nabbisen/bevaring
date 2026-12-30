@@ -204,8 +204,12 @@ impl AccountDetailPage<'_> {
             Evaluation::NotEvaluable { .. } => None,
         };
 
-        let unlinked = (self.unlinked_tickets > 0)
-            .then(|| view! { " " {messages.unlinked_tickets(self.unlinked_tickets)} });
+        // One text: the view writes an empty text as a space, and between
+        // two sentences Japanese has none.
+        let unlinked = (self.unlinked_tickets > 0).then(|| {
+            let number = messages.limit_unlinked_number(self.unlinked_tickets);
+            [messages.between_sentences(), &number].concat()
+        });
 
         view! {
             <section class="signal" aria-labelledby="signal-heading">
@@ -226,7 +230,7 @@ impl AccountDetailPage<'_> {
                 <h3>{messages.limits_heading()}</h3>
                 <ul class="limits">
                     <li>{messages.limit_priority_history()}</li>
-                    <li>{messages.limit_unlinked()} {unlinked}</li>
+                    <li>{messages.limit_unlinked()}{unlinked}</li>
                     <li>{messages.limit_not_a_prediction()}</li>
                 </ul>
             </section>

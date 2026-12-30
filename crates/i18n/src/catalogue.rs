@@ -195,6 +195,10 @@ pub trait Phrases {
     fn accounts_caption(&self, count: usize) -> String;
     /// The notice about support tickets that are linked to no account.
     fn unlinked_tickets(&self, count: u32) -> String;
+    /// How many support tickets of the organization are linked to no
+    /// account, as the sentence that follows the rule `limit_unlinked`.
+    /// It does not state the rule again.
+    fn limit_unlinked_number(&self, count: u32) -> String;
     /// The comparison window, as a table note: its length in days and
     /// the instant it ends at.
     fn window_note(&self, days: u64, end: &str) -> String;

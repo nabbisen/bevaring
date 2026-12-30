@@ -20,6 +20,10 @@ impl Phrases for Japanese {
         )
     }
 
+    fn limit_unlinked_number(&self, count: u32) -> String {
+        format!("この組織では、{count} 件のサポートチケットがアカウントに紐付いていません。")
+    }
+
     fn window_note(&self, days: u64, end: &str) -> String {
         format!("期間は {end} までの {days} 日間です。")
     }

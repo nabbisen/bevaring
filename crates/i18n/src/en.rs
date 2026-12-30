@@ -38,6 +38,14 @@ impl Phrases for English {
         }
     }
 
+    fn limit_unlinked_number(&self, count: u32) -> String {
+        if count == 1 {
+            "In this organization, 1 support ticket is not linked to an account.".to_owned()
+        } else {
+            format!("In this organization, {count} support tickets are not linked to an account.")
+        }
+    }
+
     fn window_note(&self, days: u64, end: &str) -> String {
         format!(
             "The window is the {} up to {end}.",

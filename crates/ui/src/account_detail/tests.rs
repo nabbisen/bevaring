@@ -4,8 +4,8 @@ use bevaring_i18n::Locale;
 
 use super::*;
 use crate::test_support::{
-    account, ago, check_both, evaluation, frame, growing_backlog, growing_backlog_at, main_text,
-    select, source, tenant, text, texts, ticket, touchpoint,
+    account, ago, check_both, evaluation, frame, growing_backlog, growing_backlog_at, joined_text,
+    main_text, select, source, tenant, text, texts, ticket, touchpoint,
 };
 
 struct Sample {
@@ -515,15 +515,40 @@ fn a_touchpoint_without_a_summary_or_a_showable_date_is_still_listed() {
 }
 
 #[test]
-fn unlinked_tickets_are_named_among_the_limits() {
-    let mut sample = raised();
-    sample.unlinked_tickets = 1;
-    let (english, _) = check_both(|locale| render(&sample, locale));
-    assert_eq!(
-        texts(&english, "main .limits li")[1],
-        "A ticket that is not linked to an account is not counted for any account. 1 support \
-         ticket is not linked to an account. It is not counted for any account."
-    );
+fn the_limits_state_the_rule_on_unlinked_tickets_once_and_then_their_number() {
+    const RULE_EN: &str =
+        "A ticket that is not linked to an account is not counted for any account.";
+    const RULE_JA: &str =
+        "アカウントに紐付いていないチケットは、どのアカウントにも集計されません。";
+    for (count, after_english, after_japanese) in [
+        (0, "", ""),
+        (
+            1,
+            " In this organization, 1 support ticket is not linked to an account.",
+            "この組織では、1 件のサポートチケットがアカウントに紐付いていません。",
+        ),
+        (
+            2,
+            " In this organization, 2 support tickets are not linked to an account.",
+            "この組織では、2 件のサポートチケットがアカウントに紐付いていません。",
+        ),
+    ] {
+        let mut sample = raised();
+        sample.unlinked_tickets = count;
+        let (english, japanese) = check_both(|locale| render(&sample, locale));
+        // The text nodes joined with nothing, so that a space that stands
+        // between two of them, or after the last, is seen.
+        assert_eq!(
+            joined_text(select(&english, "main .limits li")[1]),
+            format!("{RULE_EN}{after_english}"),
+            "{count}"
+        );
+        assert_eq!(
+            joined_text(select(&japanese, "main .limits li")[1]),
+            format!("{RULE_JA}{after_japanese}"),
+            "{count}"
+        );
+    }
 }
 
 #[test]

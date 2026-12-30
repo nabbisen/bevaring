@@ -112,6 +112,35 @@ fn english_counts_agree_in_number() {
 }
 
 #[test]
+fn the_number_of_unlinked_tickets_follows_its_rule_without_repeating_it() {
+    for (count, english, japanese) in [
+        (
+            0,
+            "In this organization, 0 support tickets are not linked to an account.",
+            "この組織では、0 件のサポートチケットがアカウントに紐付いていません。",
+        ),
+        (
+            1,
+            "In this organization, 1 support ticket is not linked to an account.",
+            "この組織では、1 件のサポートチケットがアカウントに紐付いていません。",
+        ),
+        (
+            2,
+            "In this organization, 2 support tickets are not linked to an account.",
+            "この組織では、2 件のサポートチケットがアカウントに紐付いていません。",
+        ),
+        (
+            11,
+            "In this organization, 11 support tickets are not linked to an account.",
+            "この組織では、11 件のサポートチケットがアカウントに紐付いていません。",
+        ),
+    ] {
+        assert_eq!(catalogue(Locale::En).limit_unlinked_number(count), english);
+        assert_eq!(catalogue(Locale::Ja).limit_unlinked_number(count), japanese);
+    }
+}
+
+#[test]
 fn no_text_about_a_result_says_now() {
     // A result describes the data as it was last received, which is not
     // now. Only the sentence that warns about exactly that says "now".
