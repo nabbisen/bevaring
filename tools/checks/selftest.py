@@ -481,6 +481,113 @@ class Contrast(unittest.TestCase):
         css = ":root {\n  --bg: #ffffff;\n  --fg: #000000;\n}\n"
         self.assertEqual(contrast.variables(css, ":root {"), {"bg": "#ffffff", "fg": "#000000"})
 
+    def test_variables_are_read_from_the_rule_and_not_from_a_comment(self) -> None:
+        css = "/* :root { --fg: #000000; } */\n:root {\n  --fg: #777777;\n}\n"
+        self.assertEqual(contrast.variables(css, ":root {"), {"fg": "#777777"})
+
+    @staticmethod
+    def two_blocks() -> str:
+        """The two blocks of the colour schemes, as the stylesheet of today has them."""
+        css = contrast.STYLESHEET.read_text(encoding="utf-8")
+        start = css.index("\n:root {")
+        end = css.index("\n*,")
+        return css[start:end]
+
+    # The examples of handoff 003-01, each with the first rule that refuses it.
+    REFUSED = (
+        (1, '@import "other.css";'),
+        (1, '@supports (color: red) { .x { margin: 0; } }'),
+        (1, '.x { margin: 0; & .y { margin: 0; } }'),
+        (1, '.x { border-color: r\\65 d; }'),
+        (1, '.x::before { content: "\\""; }'),
+        (1, '.x::before { content: "/*"; } .y { border-color: red; } .z::before { content: "*/"; }'),
+        (1, "/* it's */ .y { border-color: red; } /* it's */"),
+        (2, '.x { --mine: #777777; }'),
+        (1, '.x::before { content: "a\n; } .y { border-color: red; } .z::before { content: "b"; } .w::before { content: "c\n; }'),
+        (2, ':root { --fg: #000000; }'),
+        (2, '@media (prefers-color-scheme: dark) { :root { --fg: #ffffff; } }'),
+        (2, ':root { --fg: black; }'),
+        (2, ':root { color: var(--fg); }'),
+        (2, '.x { border-color: var(--missing); }'),
+        (2, '.x { border-color: var(--fg, red); }'),
+        (2, '.x { border-color: var( --fg ); }'),
+        (3, '.x { border-color: red; }'),
+        (3, '.x { border-color: White; }'),
+        (3, '.x { border-color: #777; }'),
+        (3, '.x { border-color: rgb(0 0 0); }'),
+        (3, '.x { border: 1px solid rgba(0,0,0,.5); }'),
+        (3, '.x { outline-color: hsl(0 0% 50%); }'),
+        (3, '.x { border-color: oklch(0.5 0.1 20); }'),
+        (3, '.x { border-color: color-mix(in srgb, var(--fg), var(--bg)); }'),
+        (3, '.x { border-color: light-dark(var(--fg), var(--bg)); }'),
+        (3, '.x { background-image: linear-gradient(var(--bg), var(--fg)); }'),
+        (3, '.x { background-image: url(x.png); }'),
+        (3, '.x { box-shadow: 0 0 2px black; }'),
+        (3, '.x { border-color: -webkit-link; }'),
+        (3, '.x { border-color: -apple-system-red; }'),
+        (4, '.x { border-color: GrayText; }'),
+        (4, '.x { border-color: WindowText; }'),
+        (5, '.x { color: var(--muted) !important; }'),
+        (5, '.x { background: var(--raised-bg) none; }'),
+        (5, '.x { background-color: unset; }'),
+        (5, '.x { color: transparent; }'),
+        (5, '.x { color: var(--fg); background: currentColor; }'),
+        (5, '.x { color: var(--stale-fg); background: var(--stale-bg); background-color: var(--raised-bg); }'),
+        (5, '.x { color: var(--muted); background: var(--raised-bg); }'),
+        (6, '.x { Color: var(--muted); }'),
+        (6, '.x { opacity: 0.3; }'),
+        (6, '.x { mix-blend-mode: difference; }'),
+        (6, '.x { filter: none; }'),
+        (6, '.x { all: initial; }'),
+        (6, '.x { -webkit-text-fill-color: var(--muted); }'),
+    )
+    PASSES = (
+        '.x { color: var(--fg); border: 1px solid currentColor; background: transparent; }',
+        '.x { color: var(--stale-fg); background: var(--stale-bg); }',
+        '.x { width: calc(100% - 2rem); margin: -0.5rem; white-space: nowrap; font-family: -apple-system, system-ui, sans-serif; }',
+        '.x::before { content: "red #fff rgb("; }',
+        '@media (forced-colors: active) { .x { border-color: CanvasText; } }',
+        '@media print { .x { background: none; color: inherit; } }',
+    )
+
+    def test_the_stylesheet_and_its_two_blocks_pass(self) -> None:
+        self.assertEqual(contrast.judge(contrast.STYLESHEET.read_text(encoding="utf-8")), [])
+        self.assertEqual(contrast.judge(self.two_blocks()), [])
+        self.assertIn("@media (prefers-color-scheme: dark)", self.two_blocks())
+
+    def test_each_example_is_refused_by_its_rule(self) -> None:
+        for number, example in self.REFUSED:
+            found = contrast.judge(self.two_blocks() + example + "\n")
+            self.assertTrue(found, example)
+            self.assertEqual(min(rule for rule, _, _ in found), number, f"{example}: {found}")
+
+    def test_what_the_rules_allow_passes(self) -> None:
+        for example in self.PASSES:
+            self.assertEqual(contrast.judge(self.two_blocks() + example + "\n"), [], example)
+
+    def test_what_cannot_be_read_as_a_browser_reads_it_is_refused(self) -> None:
+        for example in (
+            ".x { margin: 0; /* never closed",
+            ".x::before { content: 'never closed; }",
+            ".x { margin: 0; } }",
+            ".x { margin: 0;",
+            ".x { margin }",
+            "margin: 0;",
+            ".x { width: calc(1px; } .y { margin: 0; }",
+            ".x { margin: 0); }",
+            # A browser reads the first `url(…)` in one piece, so that the
+            # rule after it applies; the check would take it for a comment.
+            "url(/*) {} .y { border-color: red; } */) {}",
+        ):
+            found = contrast.judge(self.two_blocks() + example + "\n")
+            self.assertIn(1, [rule for rule, _, _ in found], f"{example}: {found}")
+
+    def test_the_lists_of_colours_are_whole(self) -> None:
+        for names, count in ((contrast.NAMED_COLOURS, 148), (contrast.SYSTEM_COLOURS, 42)):
+            self.assertEqual(names, sorted(set(names)))
+            self.assertEqual(len(names), count)
+            self.assertEqual(names, [name.lower() for name in names])
+
 
 class Links(unittest.TestCase):
     def test_anchors_are_derived_like_the_book_derives_them(self) -> None:

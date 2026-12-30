@@ -129,7 +129,7 @@ The baseline is WCAG 2.2, level AA.
 | Native HTML first: landmarks, headings in order, lists, tables with captions and header cells | The page tests check every page |
 | Works without script | There is no script ([ADR 0004](../adr/0004-server-rendered-html.md)) |
 | Keyboard operation with a visible focus | Links, and the region of a table that scrolls, take focus so far; the focus style is in the stylesheet |
-| Contrast of text and of meaningful graphics | The `policy` gate computes the ratios of a list of pairs of the stylesheet's colours, in both colour schemes. Whether a text stands on the background it is paired with is read by a person ([what is not proven yet](./testing.md#what-is-not-proven-yet)) |
+| Contrast of text and of meaningful graphics | The `policy` gate computes the ratios of a list of pairs of the stylesheet's colours, in both colour schemes. It refuses every colour that is not one of these variables, however it is written, a property it knows to change a colour afterwards, and a rule that sets a text colour and a background whose pair is not in the list. Whether a text stands on the background it is paired with is read by a person ([what is not proven yet](./testing.md#what-is-not-proven-yet)) |
 | No meaning by colour alone | States have a symbol and a text |
 | Text can be enlarged, and the page does not scroll sideways | Relative units, and the rules of [narrow windows and large text](#narrow-windows-and-large-text). Measured in a browser before a release; no gate renders the pages yet |
 | Respect for the reader's settings | Light and dark schemes, forced colours and print are styled |

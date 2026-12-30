@@ -18,6 +18,12 @@ prefix.
   data must not be entered. While the link that skips to the main content
   has focus, it now stands below this notice and not over the page.
 
+### Security
+
+- **The checks of the repository hold more.** They now refuse a statement
+  that does not hold its organization or its person, an IPv6 address of a
+  real machine, and a colour outside the variables of the stylesheet.
+
 ## [0.1.0] - 2026-12-30
 
 **"Foundation"**, the first release. It runs on a developer's machine
