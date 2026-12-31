@@ -10,6 +10,11 @@
 //!   query is built from a [`TenantScope`], its first parameter `?1` is
 //!   that scope's tenant, and every table it names is restricted by it.
 //!
+//! A statement only reads. A text that changes something is part of a
+//! [`Change`], another type, which is applied as one atomic batch with its
+//! audit event and can never be run as a query
+//! (`docs/src/adr/0015-a-change-and-its-audit-event-are-one-batch.md`).
+//!
 //! Result columns are always named with `AS`, because rows are read by
 //! column name and SQLite leaves the name of an unnamed column unspecified.
 //!
@@ -19,8 +24,10 @@
 
 use core::fmt::Display;
 
+use bevaring_backend::ports::{Replacement, SessionEnd, SessionStart};
 use bevaring_core::access::TenantScope;
 use bevaring_core::id::{AccountId, UserId};
+use bevaring_core::session::TokenDigest;
 use bevaring_core::time::Timestamp;
 
 #[cfg(test)]
@@ -170,6 +177,26 @@ pub fn memberships_active(user: UserId) -> Query {
 }
 
 // --- data ----------------------------------------------------------------
+
+const SESSION_USER: Statement = Statement {
+    name: "session_user",
+    plane: Plane::Directory,
+    sql: "SELECT s.user_id AS user_id \
+          FROM session AS s \
+          JOIN app_user AS u ON u.user_id = s.user_id \
+          WHERE s.token_digest = ?1 AND s.ended_at IS NULL AND s.expires_at > ?2 \
+            AND u.status = 'active'",
+};
+
+/// The user of the session with this token digest, when the session lives
+/// at `at` and its user is active.
+#[must_use]
+pub fn session_user(digest: &TokenDigest, at: Timestamp) -> Query {
+    Query::directory(
+        &SESSION_USER,
+        vec![Param::text(digest), Param::Integer(at.unix_millis())],
+    )
+}
 
 const ACCOUNT_LIST: Statement = Statement {
     name: "account_list",
@@ -322,11 +349,231 @@ pub fn ticket_unlinked_count(scope: &TenantScope) -> Query {
     Query::data(&TICKET_UNLINKED_COUNT, scope, Vec::new())
 }
 
+/// One step of a change.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Step {
+    /// Fails the batch when the identifier of the event is not new.
+    pub(crate) new: Bound,
+    /// The audit event, inserted under the condition of the change.
+    pub(crate) event: Bound,
+    /// The statement that changes, where the event exists.
+    pub(crate) change: Bound,
+}
+
+/// A text with the number of parameters it binds: the highest number it
+/// names.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Bound {
+    pub(crate) sql: &'static str,
+    pub(crate) parameters: usize,
+}
+
+/// A named change: its steps, in the order of the batch.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct ChangeForm {
+    pub(crate) name: &'static str,
+    pub(crate) plane: Plane,
+    pub(crate) steps: &'static [Step],
+}
+
+/// A change of the catalogue with its parameters, ready to be applied.
+///
+/// Like a [`Query`], it can be built only by the functions of this module.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Change {
+    form: &'static ChangeForm,
+    parameters: Vec<Param>,
+}
+
+impl Change {
+    /// The name of the change, for logs and error messages.
+    #[must_use]
+    pub const fn name(&self) -> &'static str {
+        self.form.name
+    }
+
+    /// The plane the change belongs to.
+    #[must_use]
+    pub const fn plane(&self) -> Plane {
+        self.form.plane
+    }
+
+    /// The texts of the batch, in the order they are run: for every step
+    /// its three texts, and at the end the outcome, a single row whose
+    /// `applied` is 1 or 0. Each comes with the parameters it binds, the
+    /// first ones of the change.
+    pub fn texts(&self) -> impl Iterator<Item = (&'static str, &[Param])> {
+        self.form
+            .steps
+            .iter()
+            .flat_map(|step| [&step.new, &step.event, &step.change])
+            .chain(outcome(self.form.plane))
+            .map(|text| {
+                // A number larger than the list is a defect, and the empty
+                // list makes the database refuse the text.
+                let bound = self.parameters.get(..text.parameters).unwrap_or_default();
+                (text.sql, bound)
+            })
+    }
+}
+
+/// The last text of every change of a plane. The data plane has no audit
+/// record yet, so it has no change.
+const fn outcome(plane: Plane) -> Option<&'static Bound> {
+    match plane {
+        Plane::Directory => Some(&DIRECTORY_OUTCOME),
+        Plane::Data => None,
+    }
+}
+
+const DIRECTORY_OUTCOME: Bound = Bound {
+    sql: "SELECT EXISTS (SELECT 1 FROM directory_audit_event WHERE event_id = ?3) AS applied",
+    parameters: 3,
+};
+
+/// Fails the batch when the event `?3` exists already.
+const NEW_EVENT: Bound = Bound {
+    sql: "INSERT INTO directory_audit_event (event_id, occurred_at, event_type, actor_user_id, \
+          target_id, request_reference, detail) \
+          SELECT e.event_id, e.occurred_at, e.event_type, e.actor_user_id, e.target_id, \
+                 e.request_reference, e.detail \
+          FROM directory_audit_event AS e \
+          WHERE e.event_id = ?3",
+    parameters: 3,
+};
+
+/// Fails the batch when the event `?9` exists already.
+const NEW_REPLACEMENT_EVENT: Bound = Bound {
+    sql: "INSERT INTO directory_audit_event (event_id, occurred_at, event_type, actor_user_id, \
+          target_id, request_reference, detail) \
+          SELECT e.event_id, e.occurred_at, e.event_type, e.actor_user_id, e.target_id, \
+                 e.request_reference, e.detail \
+          FROM directory_audit_event AS e \
+          WHERE e.event_id = ?9",
+    parameters: 9,
+};
+
+/// `?1` the token digest, `?2` the instant, `?3` the event, `?4` the
+/// reference.
+const SESSION_END: ChangeForm = ChangeForm {
+    name: "session_end",
+    plane: Plane::Directory,
+    steps: &[Step {
+        new: NEW_EVENT,
+        event: Bound {
+            sql: "INSERT INTO directory_audit_event (event_id, occurred_at, event_type, \
+                  actor_user_id, target_id, request_reference, detail) \
+                  SELECT ?3, ?2, 'session.ended', s.user_id, s.session_id, ?4, \
+                         json_object('reason', 'signed_out') \
+                  FROM session AS s \
+                  WHERE s.token_digest = ?1 AND s.ended_at IS NULL AND s.expires_at > ?2",
+            parameters: 4,
+        },
+        change: Bound {
+            sql: "UPDATE session SET ended_at = ?2, end_reason = 'signed_out' \
+                  WHERE token_digest = ?1 \
+                  AND EXISTS (SELECT 1 FROM directory_audit_event WHERE event_id = ?3)",
+            parameters: 3,
+        },
+    }],
+};
+
+/// Ends a session that lives, with the reason `signed_out`.
+#[must_use]
+pub fn session_end(end: &SessionEnd) -> Change {
+    Change {
+        form: &SESSION_END,
+        parameters: vec![
+            Param::text(&end.digest),
+            Param::Integer(end.stamp.at.unix_millis()),
+            Param::text(end.stamp.event),
+            Param::text(end.stamp.reference),
+        ],
+    }
+}
+
+/// `?1` the user, `?2` the instant, `?3` the event of the start, `?4` the
+/// reference, `?5` the session, `?6` its token digest, `?7` its end, `?8`
+/// the method of sign-in, `?9` the event of the replacement, `?10` the
+/// token digest the request came with. `?9` and `?10` are `NULL` when the
+/// request came with none.
+const SESSION_START: ChangeForm = ChangeForm {
+    name: "session_start",
+    plane: Plane::Directory,
+    steps: &[
+        Step {
+            new: NEW_EVENT,
+            event: Bound {
+                sql: "INSERT INTO directory_audit_event (event_id, occurred_at, event_type, \
+                      actor_user_id, target_id, request_reference, detail) \
+                      SELECT ?3, ?2, 'session.started', u.user_id, ?5, ?4, \
+                             json_object('method', ?8) \
+                      FROM app_user AS u \
+                      WHERE u.user_id = ?1 AND u.status = 'active'",
+                parameters: 8,
+            },
+            change: Bound {
+                sql: "INSERT INTO session (session_id, token_digest, user_id, sign_in_method, \
+                      started_at, expires_at) \
+                      SELECT ?5, ?6, ?1, ?8, ?2, ?7 \
+                      WHERE EXISTS (SELECT 1 FROM directory_audit_event WHERE event_id = ?3)",
+                parameters: 8,
+            },
+        },
+        Step {
+            new: NEW_REPLACEMENT_EVENT,
+            event: Bound {
+                sql: "INSERT INTO directory_audit_event (event_id, occurred_at, event_type, \
+                      actor_user_id, target_id, request_reference, detail) \
+                      SELECT ?9, ?2, 'session.ended', ?1, s.session_id, ?4, \
+                             json_object('reason', 'replaced') \
+                      FROM session AS s \
+                      WHERE s.token_digest = ?10 AND s.ended_at IS NULL AND s.expires_at > ?2 \
+                      AND (s.session_id > ?5 OR ?5 > s.session_id) \
+                      AND EXISTS (SELECT 1 FROM directory_audit_event WHERE event_id = ?3)",
+                parameters: 10,
+            },
+            change: Bound {
+                sql: "UPDATE session SET ended_at = ?2, end_reason = 'replaced' \
+                      WHERE token_digest = ?10 \
+                      AND EXISTS (SELECT 1 FROM directory_audit_event WHERE event_id = ?9)",
+                parameters: 10,
+            },
+        },
+    ],
+};
+
+/// Starts a session for a user who is active, and ends the session that the
+/// request came with.
+#[must_use]
+pub fn session_start(start: &SessionStart) -> Change {
+    let (event, digest) = match &start.replaces {
+        Some(Replacement { digest, event }) => (Param::text(event), Param::text(digest)),
+        None => (Param::Null, Param::Null),
+    };
+    Change {
+        form: &SESSION_START,
+        parameters: vec![
+            Param::text(start.user),
+            Param::Integer(start.stamp.at.unix_millis()),
+            Param::text(start.stamp.event),
+            Param::text(start.stamp.reference),
+            Param::text(start.session),
+            Param::text(&start.digest),
+            Param::Integer(start.expires_at.unix_millis()),
+            Param::Text(start.method.key().to_owned()),
+            event,
+            digest,
+        ],
+    }
+}
+
 /// Every statement of the catalogue.
 #[cfg(test)]
-pub(crate) const ALL: [&Statement; 9] = [
+pub(crate) const ALL: [&Statement; 10] = [
     &USER_ACTIVE,
     &MEMBERSHIPS_ACTIVE,
+    &SESSION_USER,
     &ACCOUNT_LIST,
     &ACCOUNT_FIND,
     &SOURCE_LIST,
@@ -335,3 +582,7 @@ pub(crate) const ALL: [&Statement; 9] = [
     &TOUCHPOINT_OF_ACCOUNT,
     &TICKET_UNLINKED_COUNT,
 ];
+
+/// Every change of the catalogue.
+#[cfg(test)]
+pub(crate) const ALL_CHANGES: [&ChangeForm; 2] = [&SESSION_START, &SESSION_END];

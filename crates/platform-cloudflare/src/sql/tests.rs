@@ -1,12 +1,85 @@
-//! The catalogue, held to its rules by reading it. No database is involved
-//! here; the statements run in the tests of `crate::store`.
+//! The catalogue, held to its rules by reading it. The readers take the
+//! tables and their columns from a migrated database; the statements run in
+//! the tests of `crate::store`.
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use bevaring_backend::ports::{ChangeStamp, Replacement, SessionEnd, SessionStart};
 use bevaring_core::access::{AccountScope, Role};
+use bevaring_core::session::{SignInMethod, TokenDigest};
 
 use super::*;
 use crate::test_support::{ago, alpha, csm, every_account, manager, open, scope, tables_of};
+
+mod changes;
+
+/// The digest of the token the samples ask about.
+fn sample_digest() -> TokenDigest {
+    "a".repeat(TokenDigest::LENGTH).parse().unwrap()
+}
+
+/// A request, with the identifier of its first event.
+fn sample_stamp() -> ChangeStamp {
+    ChangeStamp {
+        at: ago(0),
+        event: "00000000-0000-7000-8000-0000000000e1".parse().unwrap(),
+        reference: "00000000-0000-7000-8000-0000000000f1".parse().unwrap(),
+    }
+}
+
+/// Signing in, with a session or without one.
+fn sample_start(with_a_session: bool) -> SessionStart {
+    SessionStart {
+        user: manager(),
+        method: SignInMethod::Development,
+        session: "00000000-0000-7000-8000-000000000051".parse().unwrap(),
+        digest: sample_digest(),
+        expires_at: ago(-1),
+        stamp: sample_stamp(),
+        replaces: with_a_session.then(|| Replacement {
+            digest: "b".repeat(TokenDigest::LENGTH).parse().unwrap(),
+            event: "00000000-0000-7000-8000-0000000000e2".parse().unwrap(),
+        }),
+    }
+}
+
+fn sample_end() -> SessionEnd {
+    SessionEnd {
+        digest: sample_digest(),
+        stamp: sample_stamp(),
+    }
+}
+
+/// One change of every builder, and of each of its shapes.
+fn sample_changes() -> Vec<Change> {
+    vec![
+        session_start(&sample_start(true)),
+        session_start(&sample_start(false)),
+        session_end(&sample_end()),
+    ]
+}
+
+/// Every text of every change, with the name and the plane of the change.
+fn change_texts() -> Vec<(&'static str, Plane, &'static str)> {
+    sample_changes()
+        .iter()
+        .flat_map(|change| {
+            change
+                .texts()
+                .map(|(sql, _)| (change.name(), change.plane(), sql))
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+/// Every text of the catalogue, with the name of what it belongs to and its
+/// plane.
+fn every_text() -> Vec<(&'static str, Plane, &'static str)> {
+    ALL.iter()
+        .map(|statement| (statement.name, statement.plane, statement.sql))
+        .chain(change_texts())
+        .collect()
+}
 
 /// One query of every builder, for the given scope.
 fn sample_queries(scope: &TenantScope) -> Vec<Query> {
@@ -14,6 +87,7 @@ fn sample_queries(scope: &TenantScope) -> Vec<Query> {
     vec![
         user_active(scope.user()),
         memberships_active(scope.user()),
+        session_user(&sample_digest(), ago(0)),
         account_list(scope),
         account_find(scope, account),
         source_list(scope),
@@ -52,12 +126,12 @@ fn parameter_numbers(sql: &str) -> BTreeSet<u32> {
         .collect()
 }
 
-/// The tables a statement reads, with the name each is referred to by.
+/// The tables a text names, with the name each is referred to by.
 fn table_references(sql: &str) -> Vec<(String, String)> {
     let tokens: Vec<&str> = sql.split_whitespace().collect();
     let mut references = Vec::new();
     for (index, token) in tokens.iter().enumerate() {
-        if *token == "FROM" || *token == "JOIN" {
+        if ["FROM", "JOIN", "INTO", "UPDATE"].contains(token) {
             let table = tokens[index + 1];
             let alias = if tokens.get(index + 2) == Some(&"AS") {
                 tokens[index + 3]
@@ -72,8 +146,12 @@ fn table_references(sql: &str) -> Vec<(String, String)> {
 
 #[test]
 fn statement_names_are_unique() {
-    let names: BTreeSet<&str> = ALL.iter().map(|statement| statement.name).collect();
-    assert_eq!(names.len(), ALL.len());
+    let names: BTreeSet<&str> = ALL
+        .iter()
+        .map(|statement| statement.name)
+        .chain(ALL_CHANGES.iter().map(|change| change.name))
+        .collect();
+    assert_eq!(names.len(), ALL.len() + ALL_CHANGES.len());
 }
 
 #[test]
@@ -84,6 +162,15 @@ fn the_list_of_statements_is_complete() {
         .filter(|line| line.contains(": Statement = Statement {"))
         .count();
     assert_eq!(declared, ALL.len(), "a statement is missing from ALL");
+    let declared = source
+        .lines()
+        .filter(|line| line.contains(": ChangeForm = ChangeForm {"))
+        .count();
+    assert_eq!(
+        declared,
+        ALL_CHANGES.len(),
+        "a change is missing from ALL_CHANGES"
+    );
 }
 
 #[test]
@@ -95,12 +182,15 @@ fn every_statement_has_a_builder_and_the_builder_uses_it() {
     let all: BTreeSet<&str> = ALL.iter().map(|statement| statement.name).collect();
     assert_eq!(built, all);
     assert_eq!(sample_queries(&manager_scope()).len(), ALL.len());
+
+    let built: BTreeSet<&str> = sample_changes().iter().map(Change::name).collect();
+    let all: BTreeSet<&str> = ALL_CHANGES.iter().map(|change| change.name).collect();
+    assert_eq!(built, all);
 }
 
 #[test]
 fn a_statement_is_one_plain_statement() {
-    for statement in ALL {
-        let (name, sql) = (statement.name, statement.sql);
+    for (name, _, sql) in every_text() {
         assert!(sql.is_ascii(), "{name}: not ASCII");
         assert!(!sql.contains(';'), "{name}: more than one statement");
         assert!(
@@ -126,6 +216,46 @@ fn parameters_are_numbered_and_all_bound() {
         let count = u32::try_from(query.parameters().len()).unwrap();
         let expected: BTreeSet<u32> = (1..=count).collect();
         assert_eq!(numbers, expected, "{}", query.name());
+    }
+    // A change has one list of values, and each of its texts binds the
+    // first of them, up to the highest number it names.
+    for change in sample_changes() {
+        let mut numbers = BTreeSet::new();
+        let mut longest = 0;
+        for (sql, parameters) in change.texts() {
+            let used = parameter_numbers(sql);
+            let highest = used.last().copied().unwrap_or(0);
+            assert_eq!(
+                parameters.len(),
+                usize::try_from(highest).unwrap(),
+                "{}: {sql}",
+                change.name()
+            );
+            longest = longest.max(parameters.len());
+            numbers.extend(used);
+        }
+        let count = u32::try_from(longest).unwrap();
+        let expected: BTreeSet<u32> = (1..=count).collect();
+        assert_eq!(numbers, expected, "{}", change.name());
+        assert_eq!(longest, change.parameters.len(), "{}", change.name());
+    }
+    // The number of a text is written down: the product reads no SQL.
+    for form in ALL_CHANGES {
+        let texts = form
+            .steps
+            .iter()
+            .flat_map(|step| [&step.new, &step.event, &step.change])
+            .chain(outcome(form.plane));
+        for text in texts {
+            let highest = parameter_numbers(text.sql).last().copied().unwrap_or(0);
+            assert_eq!(
+                text.parameters,
+                usize::try_from(highest).unwrap(),
+                "{}: {}",
+                form.name,
+                text.sql
+            );
+        }
     }
 }
 
@@ -163,27 +293,68 @@ fn a_statement_names_only_tables_of_its_plane() {
     let reference: BTreeSet<String> = tables_of("reference").into_iter().collect();
     assert!(!directory.is_empty() && !data.is_empty());
 
-    for statement in ALL {
-        let name = statement.name;
-        let (own, other) = match statement.plane {
+    for (name, plane, sql) in every_text() {
+        let (own, other) = match plane {
             Plane::Directory => (&directory, &data),
             Plane::Data => (&data, &directory),
         };
-        let used = words(statement.sql);
+        let used = words(sql);
         let foreign: Vec<&String> = used.intersection(other).collect();
         assert!(
             foreign.is_empty(),
             "{name}: names a table of the other plane: {foreign:?}"
         );
 
-        let references = table_references(statement.sql);
-        assert!(!references.is_empty(), "{name}: reads no table");
+        let references = table_references(sql);
+        assert!(!references.is_empty(), "{name}: names no table");
         for (table, _) in references {
             assert!(
                 own.contains(&table) || reference.contains(&table),
                 "{name}: {table:?} is not a table of its plane"
             );
         }
+    }
+}
+
+/// The tables a text changes.
+fn changed_tables(sql: &str) -> Vec<String> {
+    let tokens: Vec<&str> = sql.split_whitespace().collect();
+    tokens
+        .windows(2)
+        .filter(|pair| pair[0] == "INTO" || pair[0] == "UPDATE")
+        .map(|pair| pair[1].to_owned())
+        .collect()
+}
+
+/// Whether every table a text changes is one of its plane. A table of the
+/// reference is none of any plane: a vocabulary changes by a migration.
+fn changes_only_its_plane(sql: &str, plane: Plane) -> bool {
+    let own = match plane {
+        Plane::Directory => tables_of("directory"),
+        Plane::Data => tables_of("data"),
+    };
+    changed_tables(sql).iter().all(|table| own.contains(table))
+}
+
+#[test]
+fn the_table_a_statement_changes_is_one_of_its_plane() {
+    let mut changed = 0;
+    for (name, plane, sql) in every_text() {
+        assert!(changes_only_its_plane(sql, plane), "{name}: {sql}");
+        changed += changed_tables(sql).len();
+    }
+    assert!(changed >= 8, "only {changed} changed tables were found");
+
+    let guard = "WHERE EXISTS (SELECT 1 FROM directory_audit_event WHERE event_id = ?3)";
+    for refused in [
+        format!("INSERT INTO session_end_reason (reason) SELECT ?5 {guard}"),
+        format!("UPDATE sign_in_method SET method = ?5 {guard}"),
+        format!("INSERT INTO account (account_id) SELECT ?5 {guard}"),
+    ] {
+        assert!(
+            !changes_only_its_plane(&refused, Plane::Directory),
+            "{refused}"
+        );
     }
 }
 
@@ -247,23 +418,32 @@ fn a_statement_that_reads_account_content_honours_the_account_scope() {
 }
 
 #[test]
-fn a_directory_query_is_keyed_by_the_user() {
+fn a_directory_query_is_keyed_by_the_user_or_by_a_token_digest() {
     let schema = schema();
     for query in sample_queries(&manager_scope()) {
-        if query.plane() == Plane::Directory {
+        if query.plane() != Plane::Directory {
+            continue;
+        }
+        // The one statement that is not held to the user is named here on
+        // purpose: it finds out who the user is.
+        let key = if query.name() == "session_user" {
+            assert_eq!(
+                query.parameters()[0],
+                Param::Text(sample_digest().to_string()),
+                "{}",
+                query.name()
+            );
+            "token_digest"
+        } else {
             assert_eq!(
                 query.parameters(),
                 [Param::Text(manager().to_string())],
                 "{}",
                 query.name()
             );
-            assert_eq!(
-                read(query.sql(), "user_id", &schema),
-                Ok(()),
-                "{}",
-                query.name()
-            );
-        }
+            "user_id"
+        };
+        assert_eq!(read(query.sql(), key, &schema), Ok(()), "{}", query.name());
     }
 }
 

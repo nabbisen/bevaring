@@ -111,10 +111,87 @@ a proof ([what is not proven yet](./testing.md#what-is-not-proven-yet)).
   with and without the records of the other.
 - A new statement without its probe against two tenants fails a test:
   the probes are compared with the list of all statements.
-- **Not built yet.** A statement that changes something. Every statement
-  of 0.1.0 reads. The first one that writes arrives in milestone 0.2.0,
-  with the proof that a change for one tenant never changes a record of
-  another.
+- A text that changes something is another type than a statement, a
+  **change**: it is applied as one atomic batch with its audit event
+  ([ADR 0015](../adr/0015-a-change-and-its-audit-event-are-one-batch.md)),
+  and it cannot be run as a query. A change is made of steps, each three
+  texts (one that fails the batch when the identifier of the event is not
+  new, the audit event, and the statement that changes), and at the end the
+  outcome of its plane, one row whose `applied` is 1 or 0. The two changes
+  of today start and end a session, in the control plane.
+- **The audit events of the control plane belong to no tenant.** They name
+  the person who acted and the thing that was changed, and no
+  organization.
+- **Not built yet.** A change of a tenant's records. It arrives in
+  milestone 0.2.0, with the proof that a change for one tenant never
+  changes a record of another, and with an audit record of the data plane.
+
+### The second reader
+
+A test reads every change with a second grammar. It takes the texts a
+change gives the database, in their order, cuts them into steps of three
+and the outcome, and refuses a list that cannot be cut so. It knows these
+forms and refuses every other text, before any rule is asked:
+
+```text
+new     = "INSERT" "INTO" table "(" name { "," name } ")"
+          "SELECT" reference { "," reference }
+          "FROM" table "AS" alias
+          "WHERE" alias "." "event_id" "=" parameter
+event   = "INSERT" "INTO" table "(" name { "," name } ")"
+          "SELECT" item { "," item }
+          "FROM" table "AS" alias
+          "WHERE" condition [ "AND" guard ]
+change  = "UPDATE" table "SET" name "=" plain { "," name "=" plain }
+          "WHERE" name "=" parameter "AND" guard
+        | "INSERT" "INTO" table "(" name { "," name } ")"
+          "SELECT" plain { "," plain }
+          "WHERE" guard
+outcome = "SELECT" guard "AS" "applied"
+guard   = "EXISTS" "(" "SELECT" "1" "FROM" table
+          "WHERE" "event_id" "=" parameter ")"
+item    = reference | parameter | type
+        | "json_object" "(" text "," plain ")"
+plain   = parameter | text
+```
+
+`condition`, `reference`, `table`, `alias`, `name`, `parameter` and `text`
+are those of the grammar of reading statements. A `type`, such as
+`'session.ended'`, is a piece that the reader of reading statements does
+not know. In an event the `condition` ends before an `AND` that is
+followed by `EXISTS`, so a guard stands at the very end of an event and
+never inside parentheses or beside an `OR`.
+
+Four rules follow, and the reader names the first one a change breaks:
+
+1. **Grammar.** Every text is a sentence of its form, a change has at
+   least one step, and two texts are held to the letter: the outcome of the
+   plane, and the "new" with a parameter in the place of its event.
+2. **Names.** An event inserts into the audit record of its plane and
+   names every column of it once. A statement that changes names a table of
+   the schema that is no audit record, and columns of it, each once, with as
+   many values as names. An alias is no table and no key word, and every
+   reference of an event is one of its alias. Every guard reads the audit
+   record of the plane.
+3. **Key.** The first test of an event's condition is `alias.column =
+   parameter`, and the key of an `UPDATE` is a column, where the column is a
+   key of its table by itself. So an event inserts one row or none, and an
+   `UPDATE` changes one row or none. An `UPDATE` does not set its key.
+4. **Batch.** The "new" of a step names the parameter its event inserts as
+   its identifier. The first event has no guard, inserts `?3` as its
+   identifier and is keyed by `?1`. Every event inserts `?2` as the instant,
+   `?4` as the reference of the request, and an identifier of its own. Every
+   later event ends with the guard of `?3`, so it waits for the first. The
+   statement that changes guards on the event of its own step, and an
+   `UPDATE` has the table, the key column and the key parameter of that
+   event.
+
+A statement that changes has one `WHERE`, and it ends with the guard of its
+step, so it touches nothing unless an event with that identifier exists.
+That event is the one this batch inserted: had one existed before the step,
+the "new" would have failed the batch. As for reading statements, this is an
+argument about how SQLite reads these sentences, and not a proof; the
+contract tests of a change stay ([testing](./testing.md)).
 
 The controls of this layer and of layer 2 were seen to refuse eight
 planted defects, one at a time

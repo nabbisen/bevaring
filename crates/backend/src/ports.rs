@@ -9,7 +9,8 @@ use core::future::Future;
 use bevaring_core::access::{Principal, TenantScope};
 use bevaring_core::account::Account;
 use bevaring_core::evidence::{Source, SupportTicket, Touchpoint};
-use bevaring_core::id::{AccountId, UserId};
+use bevaring_core::id::{AccountId, AuditEventId, RequestReference, SessionId, UserId};
+use bevaring_core::session::{SignInMethod, TokenDigest};
 use bevaring_core::time::Timestamp;
 
 /// A failure of something outside the application.
@@ -23,6 +24,67 @@ pub enum PortError {
     /// caused.
     #[error("a stored record is invalid: {0}")]
     InvalidRecord(String),
+}
+
+/// What the application knows after it asked for a change.
+///
+/// There is a third case, and it is the error: then it is not known whether
+/// the change happened.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[must_use]
+pub enum ChangeOutcome {
+    /// The change and its audit event exist.
+    Applied,
+    /// Nothing was changed, and there is no audit event.
+    NothingChanged,
+}
+
+/// What every change carries of the request that asked for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ChangeStamp {
+    /// The instant of the request.
+    pub at: Timestamp,
+    /// The identifier of the audit event, made new for this request.
+    pub event: AuditEventId,
+    /// The reference of the request.
+    pub reference: RequestReference,
+}
+
+/// A session to start.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionStart {
+    /// The person who signs in, and the actor of the events.
+    pub user: UserId,
+    /// How the person signed in.
+    pub method: SignInMethod,
+    /// The identifier of the new session, made new for this request.
+    pub session: SessionId,
+    /// The digest of the token of the new session.
+    pub digest: TokenDigest,
+    /// When the lifetime of the session ends.
+    pub expires_at: Timestamp,
+    /// The request.
+    pub stamp: ChangeStamp,
+    /// The session the request came with, if it came with one.
+    pub replaces: Option<Replacement>,
+}
+
+/// A session that ends because another starts in its place.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Replacement {
+    /// The digest of the token the request came with.
+    pub digest: TokenDigest,
+    /// The identifier of the audit event of that end.
+    pub event: AuditEventId,
+}
+
+/// A session to end.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionEnd {
+    /// The digest of the token of the session.
+    pub digest: TokenDigest,
+    /// The request.
+    pub stamp: ChangeStamp,
 }
 
 /// The tenant directory: the control plane.
