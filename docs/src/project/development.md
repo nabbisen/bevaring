@@ -32,7 +32,7 @@ that is already on your path in exactly that version is used as it is.
 | `python3 -B tools/dev.py demo` | Builds the Worker, creates the local database, loads the demonstration data, serves it and prints the sign-in link |
 | `python3 -B tools/dev.py build` | Builds the Worker (`--dev` for a debug build) |
 | `python3 -B tools/dev.py migrate` | Applies the migrations to the local database |
-| `python3 -B tools/dev.py seed` | Replaces the local data with the demonstration data |
+| `python3 -B tools/dev.py seed` | Replaces the local data with the demonstration data, and removes the sessions. The audit record of the control plane cannot be emptied, and stays |
 | `python3 -B tools/dev.py serve --as csm` | Serves the built Worker for a demonstration user and prints the sign-in link (`--port` for another port than 8787) |
 | `python3 -B tools/dev.py reset` | Deletes the local database |
 | `python3 -B tools/gate.py` | Runs every quality gate |
