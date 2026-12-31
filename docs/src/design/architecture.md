@@ -154,22 +154,29 @@ The adapter is built so that as little as possible exists only inside the
 Worker, where it is hardest to test.
 
 ```text
-use case ──► port (trait, takes a TenantScope)
+use case ──► port (trait; of the data plane, takes a TenantScope)
                 │ implemented by
                 ▼
-            SqlStore<D: Database>          one implementation of the ports
-                │ builds a Query from the statement catalogue
-                │ converts rows into values of the domain
+            SqlStore<D>                    one implementation of the ports
+                │ builds a Query or a Change from the catalogue
+                │ converts rows, and the outcome, into values of the domain
                 ▼
             Database (trait: run a Query, return rows)
               ├─ D1       in the Worker: binds parameters, calls D1
               └─ SQLite   in native tests: the same statements, the same rows
+            ChangeDatabase (trait: apply a Change as one atomic unit)
+              └─ SQLite   in native tests; D1 runs none until unit 002-03
 ```
 
-- A **statement** is a named constant in the catalogue. A **query** is a
-  statement with its parameters, and can be built only by the catalogue's
-  own functions. A function for the data plane takes a `TenantScope` and
-  binds the tenant as the first parameter, in one place.
+- A **statement** is a named constant in the catalogue, and only reads. A
+  **query** is a statement with its parameters, and can be built only by the
+  catalogue's own functions. A function for the data plane takes a
+  `TenantScope` and binds the tenant as the first parameter, in one place.
+- A **change** is what writes: the steps of one atomic batch, each with its
+  audit event, and the outcome ([Tenancy](./tenancy.md), layer 3). It is
+  another type than a query, and a `Database` cannot run it. The port that
+  asks for one, `DirectoryChanges`, is another trait than those that read,
+  so that code bound to the reading ones has no way to change anything.
 - Rows are read **by column name** into strict row types. A statement
   whose columns and row type disagree fails its test, not in production.
 - A conversion error names the column, never the value.

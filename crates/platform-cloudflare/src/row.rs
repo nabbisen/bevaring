@@ -12,12 +12,13 @@
 
 use core::str::FromStr;
 
-use bevaring_backend::ports::PortError;
+use bevaring_backend::ports::{ChangeOutcome, PortError};
 use bevaring_core::access::{AccountScope, Membership, Principal, Role, TenantRef};
 use bevaring_core::account::Account;
 use bevaring_core::evidence::{
     Priority, Source, SourceKind, SupportTicket, Touchpoint, TouchpointKind,
 };
+use bevaring_core::id::UserId;
 use bevaring_core::time::Timestamp;
 use serde::Deserialize;
 
@@ -97,6 +98,47 @@ pub fn principal(user: UserRow, memberships: Vec<MembershipRow>) -> Result<Princ
         user.display_name,
         memberships,
     ))
+}
+
+/// A row of [`crate::sql::session_user`].
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SessionUserRow {
+    /// `session.user_id`
+    pub user_id: String,
+}
+
+impl TryFrom<SessionUserRow> for UserId {
+    type Error = PortError;
+
+    fn try_from(row: SessionUserRow) -> Result<Self, Self::Error> {
+        parse("session.user_id", &row.user_id)
+    }
+}
+
+/// The one row that ends the batch of a change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OutcomeRow {
+    /// Whether the event of the change exists.
+    pub applied: i64,
+}
+
+/// What the rows of the last text of a change say: exactly one row, whose
+/// `applied` is 1 or 0.
+///
+/// # Errors
+///
+/// Returns [`PortError::InvalidRecord`] for everything else. It is then not
+/// known whether the change happened.
+pub fn change_outcome(change: &str, rows: &[OutcomeRow]) -> Result<ChangeOutcome, PortError> {
+    match rows {
+        [OutcomeRow { applied: 1 }] => Ok(ChangeOutcome::Applied),
+        [OutcomeRow { applied: 0 }] => Ok(ChangeOutcome::NothingChanged),
+        _ => Err(PortError::InvalidRecord(format!(
+            "{change}: the outcome is not one row that says 1 or 0"
+        ))),
+    }
 }
 
 /// A row of [`crate::sql::account_list`] and [`crate::sql::account_find`].

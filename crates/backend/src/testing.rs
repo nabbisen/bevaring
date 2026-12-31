@@ -4,7 +4,10 @@
 //! the account scope of a `TenantScope` exactly as an adapter must. Tests of
 //! use cases, and of the crates above this one, run against it without a
 //! database.
+//!
+//! It holds sessions and no audit events: no port reads an event.
 
+use core::cell::RefCell;
 use core::future::Future;
 use core::pin::pin;
 use core::task::{Context, Poll, Waker};
@@ -13,10 +16,14 @@ use std::collections::BTreeMap;
 use bevaring_core::access::{Principal, TenantScope};
 use bevaring_core::account::Account;
 use bevaring_core::evidence::{Source, SupportTicket, Touchpoint};
-use bevaring_core::id::{AccountId, TenantId, UserId};
+use bevaring_core::id::{AccountId, SessionId, TenantId, UserId};
+use bevaring_core::session::TokenDigest;
 use bevaring_core::time::Timestamp;
 
-use crate::ports::{AccountStore, Directory, EvidenceStore, PortError};
+use crate::ports::{
+    AccountStore, ChangeOutcome, Directory, DirectoryChanges, EvidenceStore, PortError, SessionEnd,
+    SessionStart,
+};
 
 /// The records of one tenant.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -31,11 +38,30 @@ pub struct TenantData {
     pub touchpoints: Vec<Touchpoint>,
 }
 
+/// A session held in memory.
+#[derive(Debug, Clone)]
+struct MemorySession {
+    id: SessionId,
+    user: UserId,
+    expires_at: Timestamp,
+    ended: bool,
+}
+
+impl MemorySession {
+    /// Whether the session has not ended and has not expired at `at`.
+    fn lives(&self, at: Timestamp) -> bool {
+        !self.ended && self.expires_at > at
+    }
+}
+
 /// A directory and a data plane held in memory.
 #[derive(Debug, Clone, Default)]
 pub struct MemoryStore {
     principals: BTreeMap<UserId, Principal>,
     tenants: BTreeMap<TenantId, TenantData>,
+    /// By the digest of its token. In a cell, because a change is asked of
+    /// a shared store, as of a database.
+    sessions: RefCell<BTreeMap<TokenDigest, MemorySession>>,
     unavailable: bool,
 }
 
@@ -49,6 +75,38 @@ impl MemoryStore {
     /// Adds a principal to the directory, replacing one with the same user.
     pub fn add_principal(&mut self, principal: Principal) {
         self.principals.insert(principal.user(), principal);
+    }
+
+    /// Removes a user's principal: the user is no longer active.
+    pub fn remove_principal(&mut self, user: UserId) {
+        self.principals.remove(&user);
+    }
+
+    /// Arranges a session: to arrange one that has expired, give it an
+    /// `expires_at` in the past.
+    pub fn add_session(
+        &mut self,
+        session: SessionId,
+        digest: TokenDigest,
+        user: UserId,
+        expires_at: Timestamp,
+    ) {
+        self.sessions.get_mut().insert(
+            digest,
+            MemorySession {
+                id: session,
+                user,
+                expires_at,
+                ended: false,
+            },
+        );
+    }
+
+    /// Arranges that the session with this digest has ended.
+    pub fn end_session_of(&mut self, digest: &TokenDigest) {
+        if let Some(session) = self.sessions.get_mut().get_mut(digest) {
+            session.ended = true;
+        }
     }
 
     /// The records of a tenant, created empty when the tenant is new.
@@ -126,6 +184,72 @@ impl Directory for MemoryStore {
     async fn principal(&self, user: UserId) -> Result<Option<Principal>, PortError> {
         self.check()?;
         Ok(self.principals.get(&user).cloned())
+    }
+
+    async fn session_user(
+        &self,
+        digest: &TokenDigest,
+        at: Timestamp,
+    ) -> Result<Option<UserId>, PortError> {
+        self.check()?;
+        Ok(self
+            .sessions
+            .borrow()
+            .get(digest)
+            .filter(|session| session.lives(at) && self.principals.contains_key(&session.user))
+            .map(|session| session.user))
+    }
+}
+
+impl DirectoryChanges for MemoryStore {
+    async fn start_session(&self, start: &SessionStart) -> Result<ChangeOutcome, PortError> {
+        self.check()?;
+        if !self.principals.contains_key(&start.user) {
+            return Ok(ChangeOutcome::NothingChanged);
+        }
+        let mut sessions = self.sessions.borrow_mut();
+        let at = start.stamp.at;
+        // What the database refuses fails the whole change.
+        let refused = start.expires_at <= at
+            || sessions.contains_key(&start.digest)
+            || sessions.values().any(|session| session.id == start.session)
+            || start
+                .replaces
+                .as_ref()
+                .is_some_and(|replaced| replaced.event == start.stamp.event);
+        if refused {
+            return Err(PortError::Unavailable(
+                "the in-memory store refused the change".to_owned(),
+            ));
+        }
+        sessions.insert(
+            start.digest.clone(),
+            MemorySession {
+                id: start.session,
+                user: start.user,
+                expires_at: start.expires_at,
+                ended: false,
+            },
+        );
+        if let Some(replaced) = &start.replaces
+            && let Some(session) = sessions.get_mut(&replaced.digest)
+            && session.id != start.session
+            && session.lives(at)
+        {
+            session.ended = true;
+        }
+        Ok(ChangeOutcome::Applied)
+    }
+
+    async fn end_session(&self, end: &SessionEnd) -> Result<ChangeOutcome, PortError> {
+        self.check()?;
+        match self.sessions.borrow_mut().get_mut(&end.digest) {
+            Some(session) if session.lives(end.stamp.at) => {
+                session.ended = true;
+                Ok(ChangeOutcome::Applied)
+            }
+            _ => Ok(ChangeOutcome::NothingChanged),
+        }
     }
 }
 

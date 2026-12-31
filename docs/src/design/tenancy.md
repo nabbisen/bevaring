@@ -6,10 +6,11 @@ This page describes how it is made structural, so that it does not depend
 on every developer remembering it on every line.
 
 **What is built.** Version 0.1.0 reads a tenant's data through requests
-and does nothing else with it: no statement changes anything, and there
-is no object storage, no queue and no background job. Layers 1, 2, 3 and
-5 are built for exactly that. Each layer says below what is still
-designed and not built.
+and does nothing else with it: there is no object storage, no queue and no
+background job. The store can apply a change to the sessions of the
+control plane, with its audit event, and no request does yet: no statement
+changes anything of a tenant. Layers 1, 2, 3 and 5 are built for exactly
+that. Each layer says below what is still designed and not built.
 
 ## The model
 

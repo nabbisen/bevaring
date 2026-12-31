@@ -94,6 +94,41 @@ pub trait Directory {
     /// exist or is not active.
     fn principal(&self, user: UserId)
     -> impl Future<Output = Result<Option<Principal>, PortError>>;
+
+    /// The user of the session with this token digest, when the session
+    /// lives at `at`: it has not ended, it has not expired, and its user is
+    /// active. `None` for every other digest.
+    fn session_user(
+        &self,
+        digest: &TokenDigest,
+        at: Timestamp,
+    ) -> impl Future<Output = Result<Option<UserId>, PortError>>;
+}
+
+/// The changes of the control plane. Each is one atomic batch with its
+/// audit event.
+///
+/// The reading and the changing are two traits, so that code bound to the
+/// reading ones has no way to change anything.
+pub trait DirectoryChanges {
+    /// Starts a session for a user who is active. When the request came with
+    /// a session that lives, that session ends, with the reason `replaced`
+    /// and an event of its own.
+    ///
+    /// [`ChangeOutcome::NothingChanged`]: the user does not exist or is not
+    /// active.
+    fn start_session(
+        &self,
+        start: &SessionStart,
+    ) -> impl Future<Output = Result<ChangeOutcome, PortError>>;
+
+    /// Ends a session that lives, with the reason `signed_out`.
+    ///
+    /// [`ChangeOutcome::NothingChanged`]: no session with this digest lives.
+    fn end_session(
+        &self,
+        end: &SessionEnd,
+    ) -> impl Future<Output = Result<ChangeOutcome, PortError>>;
 }
 
 /// The accounts of a tenant.

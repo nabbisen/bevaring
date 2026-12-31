@@ -1,25 +1,30 @@
 //! The ports, implemented on a database that runs the catalogue.
 //!
 //! [`SqlStore`] is the whole adapter: it builds a query of the catalogue,
-//! runs it through a [`Database`], and converts the rows. It contains no
-//! SQL and makes no decision. A [`Database`] is the part that differs
-//! between D1 in the Workers runtime and SQLite in the tests.
+//! runs it through a [`Database`], and converts the rows; a change it hands
+//! to a [`ChangeDatabase`] and reads the outcome. It contains no SQL and
+//! makes no decision. A database is the part that differs between D1 in the
+//! Workers runtime and SQLite in the tests. D1 runs no change yet.
 
 use core::future::Future;
 
-use bevaring_backend::ports::{AccountStore, Directory, EvidenceStore, PortError};
+use bevaring_backend::ports::{
+    AccountStore, ChangeOutcome, Directory, DirectoryChanges, EvidenceStore, PortError, SessionEnd,
+    SessionStart,
+};
 use bevaring_core::access::{Principal, TenantScope};
 use bevaring_core::account::Account;
 use bevaring_core::evidence::{Source, SupportTicket, Touchpoint};
 use bevaring_core::id::{AccountId, UserId};
+use bevaring_core::session::TokenDigest;
 use bevaring_core::time::Timestamp;
 use serde::de::DeserializeOwned;
 
 use crate::row::{
-    AccountRow, CountRow, MembershipRow, SourceRow, TicketRow, TouchpointRow, UserRow, convert_all,
-    principal,
+    AccountRow, CountRow, MembershipRow, OutcomeRow, SessionUserRow, SourceRow, TicketRow,
+    TouchpointRow, UserRow, change_outcome, convert_all, principal,
 };
-use crate::sql::{self, Query};
+use crate::sql::{self, Change, Query};
 
 #[cfg(test)]
 mod tests;
@@ -30,6 +35,16 @@ pub trait Database {
     fn rows<R: DeserializeOwned>(
         &self,
         query: &Query,
+    ) -> impl Future<Output = Result<Vec<R>, PortError>>;
+}
+
+/// Something that applies a change of the catalogue.
+pub trait ChangeDatabase {
+    /// Runs the texts of the change, in order, as **one atomic unit**: all
+    /// of them take effect, or none. Returns the rows of the last.
+    fn apply<R: DeserializeOwned>(
+        &self,
+        change: &Change,
     ) -> impl Future<Output = Result<Vec<R>, PortError>>;
 }
 
@@ -70,6 +85,32 @@ impl<D: Database> Directory for SqlStore<D> {
         let memberships: Vec<MembershipRow> =
             self.database.rows(&sql::memberships_active(user)).await?;
         principal(user_row, memberships).map(Some)
+    }
+
+    async fn session_user(
+        &self,
+        digest: &TokenDigest,
+        at: Timestamp,
+    ) -> Result<Option<UserId>, PortError> {
+        let rows: Vec<SessionUserRow> = self.database.rows(&sql::session_user(digest, at)).await?;
+        rows.into_iter().next().map(UserId::try_from).transpose()
+    }
+}
+
+impl<D: ChangeDatabase> SqlStore<D> {
+    async fn apply(&self, change: Change) -> Result<ChangeOutcome, PortError> {
+        let rows: Vec<OutcomeRow> = self.database.apply(&change).await?;
+        change_outcome(change.name(), &rows)
+    }
+}
+
+impl<D: ChangeDatabase> DirectoryChanges for SqlStore<D> {
+    async fn start_session(&self, start: &SessionStart) -> Result<ChangeOutcome, PortError> {
+        self.apply(sql::session_start(start)).await
+    }
+
+    async fn end_session(&self, end: &SessionEnd) -> Result<ChangeOutcome, PortError> {
+        self.apply(sql::session_end(end)).await
     }
 }
 

@@ -12,6 +12,7 @@ use bevaring_core::evidence::{
     Priority, Source, SourceKind, SupportTicket, Touchpoint, TouchpointKind,
 };
 use bevaring_core::id::{AccountId, SourceId, TenantId, TicketId, TouchpointId, UserId};
+use bevaring_core::session::TokenDigest;
 use bevaring_core::time::Timestamp;
 use bevaring_core::uuid::Uuid;
 use rusqlite::types::{Value as SqlValue, ValueRef};
@@ -19,8 +20,8 @@ use rusqlite::{Connection, params};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
-use crate::sql::{Param, Query};
-use crate::store::Database;
+use crate::sql::{Change, Param, Query};
+use crate::store::{ChangeDatabase, Database};
 
 /// The migration files in the order they are applied: file name and text.
 pub(crate) fn migrations() -> Vec<(String, String)> {
@@ -103,55 +104,153 @@ pub(crate) struct Sqlite {
     pub(crate) connection: Connection,
 }
 
+/// Runs one text with its values and delivers its rows as D1 does: as
+/// objects keyed by column name.
+pub(crate) fn run(
+    connection: &Connection,
+    name: &str,
+    sql: &str,
+    parameters: &[Param],
+) -> rusqlite::Result<Vec<Value>> {
+    let mut statement = connection.prepare(sql)?;
+    let names: Vec<String> = statement.column_names().map(str::to_owned).collect();
+    let parameters = parameters.iter().map(|parameter| match parameter {
+        Param::Null => SqlValue::Null,
+        Param::Text(text) => SqlValue::Text(text.clone()),
+        Param::Integer(value) => SqlValue::Integer(*value),
+    });
+    let mut rows = statement.query(rusqlite::params_from_iter(parameters))?;
+    let mut result = Vec::new();
+    while let Some(row) = rows.next()? {
+        let mut object = serde_json::Map::new();
+        for (index, column) in names.iter().enumerate() {
+            let value = match row.get_ref(index)? {
+                ValueRef::Null => Value::Null,
+                ValueRef::Integer(integer) => Value::from(integer),
+                ValueRef::Real(real) => Value::from(real),
+                ValueRef::Text(text) => Value::from(String::from_utf8(text.to_vec()).unwrap()),
+                ValueRef::Blob(_) => panic!("{name}: column {column} is a blob"),
+            };
+            assert!(
+                object.insert(column.clone(), value).is_none(),
+                "{name}: two result columns are named {column}"
+            );
+        }
+        result.push(Value::Object(object));
+    }
+    Ok(result)
+}
+
+/// The rows of a statement, read into their row type.
+pub(crate) fn typed<R: DeserializeOwned>(
+    name: &str,
+    rows: Vec<Value>,
+) -> Result<Vec<R>, PortError> {
+    rows.into_iter()
+        .map(|row| {
+            serde_json::from_value(row)
+                .map_err(|error| PortError::InvalidRecord(format!("{name}: {error}")))
+        })
+        .collect()
+}
+
 impl Sqlite {
     /// The rows of a query as JSON objects.
     pub(crate) fn json_rows(&self, query: &Query) -> Vec<Value> {
-        let mut statement = self
-            .connection
-            .prepare(query.sql())
-            .unwrap_or_else(|error| panic!("{}: {error}", query.name()));
-        let names: Vec<String> = statement.column_names().map(str::to_owned).collect();
-        let parameters = query.parameters().iter().map(|parameter| match parameter {
-            Param::Null => SqlValue::Null,
-            Param::Text(text) => SqlValue::Text(text.clone()),
-            Param::Integer(value) => SqlValue::Integer(*value),
-        });
-        let mut rows = statement
-            .query(rusqlite::params_from_iter(parameters))
-            .unwrap_or_else(|error| panic!("{}: {error}", query.name()));
-        let mut result = Vec::new();
-        while let Some(row) = rows.next().unwrap() {
-            let mut object = serde_json::Map::new();
-            for (index, name) in names.iter().enumerate() {
-                let value = match row.get_ref(index).unwrap() {
-                    ValueRef::Null => Value::Null,
-                    ValueRef::Integer(integer) => Value::from(integer),
-                    ValueRef::Real(real) => Value::from(real),
-                    ValueRef::Text(text) => Value::from(String::from_utf8(text.to_vec()).unwrap()),
-                    ValueRef::Blob(_) => panic!("{}: column {name} is a blob", query.name()),
-                };
-                assert!(
-                    object.insert(name.clone(), value).is_none(),
-                    "{}: two result columns are named {name}",
-                    query.name()
-                );
-            }
-            result.push(Value::Object(object));
+        run(
+            &self.connection,
+            query.name(),
+            query.sql(),
+            query.parameters(),
+        )
+        .unwrap_or_else(|error| panic!("{}: {error}", query.name()))
+    }
+
+    /// The texts of a change, one after the other, and the rows of the last.
+    fn texts_of(&self, change: &Change) -> rusqlite::Result<Vec<Value>> {
+        let mut rows = Vec::new();
+        for (sql, parameters) in change.texts() {
+            rows = run(&self.connection, change.name(), sql, parameters)?;
         }
-        result
+        Ok(rows)
     }
 }
 
 impl Database for Sqlite {
     async fn rows<R: DeserializeOwned>(&self, query: &Query) -> Result<Vec<R>, PortError> {
-        self.json_rows(query)
-            .into_iter()
-            .map(|row| {
-                serde_json::from_value(row)
-                    .map_err(|error| PortError::InvalidRecord(format!("{}: {error}", query.name())))
-            })
-            .collect()
+        typed(query.name(), self.json_rows(query))
     }
+}
+
+impl ChangeDatabase for Sqlite {
+    async fn apply<R: DeserializeOwned>(&self, change: &Change) -> Result<Vec<R>, PortError> {
+        let failed =
+            |error: rusqlite::Error| PortError::Unavailable(format!("{}: {error}", change.name()));
+        // A savepoint is a transaction when no other is open, and one inside
+        // another when a test opened one around the change.
+        self.connection
+            .execute_batch("SAVEPOINT change")
+            .map_err(failed)?;
+        let rows = self.texts_of(change);
+        let end = if rows.is_ok() {
+            "RELEASE change"
+        } else {
+            "ROLLBACK TO change; RELEASE change"
+        };
+        self.connection.execute_batch(end).map_err(failed)?;
+        typed(change.name(), rows.map_err(failed)?)
+    }
+}
+
+impl Database for &Sqlite {
+    async fn rows<R: DeserializeOwned>(&self, query: &Query) -> Result<Vec<R>, PortError> {
+        Sqlite::rows(self, query).await
+    }
+}
+
+impl ChangeDatabase for &Sqlite {
+    async fn apply<R: DeserializeOwned>(&self, change: &Change) -> Result<Vec<R>, PortError> {
+        Sqlite::apply(self, change).await
+    }
+}
+
+// --- generated sequences ---------------------------------------------------
+
+/// A fixed linear congruential sequence: the same numbers in every run.
+pub(crate) struct Sequence(u64);
+
+impl Sequence {
+    pub(crate) fn new(seed: u64) -> Self {
+        Self(seed)
+    }
+
+    /// A number below `bound`, which is not zero.
+    pub(crate) fn below(&mut self, bound: usize) -> usize {
+        self.0 = self
+            .0
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        usize::try_from(self.0 >> 33).unwrap() % bound
+    }
+
+    pub(crate) fn chance(&mut self, of: usize) -> bool {
+        self.below(of) == 0
+    }
+}
+
+/// The identifier of a kind with a number.
+pub(crate) fn numbered<T: core::str::FromStr>(kind: u32, number: u64) -> T
+where
+    T::Err: core::fmt::Debug,
+{
+    format!("{kind:08x}-0000-7000-8000-{number:012x}")
+        .parse()
+        .unwrap()
+}
+
+/// The token digest with a number.
+pub(crate) fn digest_of(number: u64) -> TokenDigest {
+    format!("{number:064x}").parse().unwrap()
 }
 
 // --- loading records -------------------------------------------------------
