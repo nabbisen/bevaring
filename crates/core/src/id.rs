@@ -96,6 +96,19 @@ record_id!(
     /// Identifies a touchpoint.
     TouchpointId
 );
+record_id!(
+    /// Identifies a session: one sign-in of one person, until it ends.
+    SessionId
+);
+record_id!(
+    /// Identifies an audit event.
+    AuditEventId
+);
+record_id!(
+    /// The reference of one request: what an audit event records of the
+    /// request that asked for its change.
+    RequestReference
+);
 
 /// The short name that addresses a tenant in a URL.
 ///

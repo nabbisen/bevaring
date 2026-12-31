@@ -15,6 +15,7 @@ pub mod access;
 pub mod account;
 pub mod evidence;
 pub mod id;
+pub mod session;
 pub mod signal;
 pub mod time;
 

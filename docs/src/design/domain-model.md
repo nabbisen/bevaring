@@ -27,6 +27,10 @@ offboarding).
 | 0.3.0 | SignalDefinition, Signal, SignalEvidence, Assessment, Recommendation, RecommendationEvidence, ActionItem |
 | 0.4.0 and later | Invitation, LifecycleRequest; Contact, SubscriptionContract, SyncCursor, ActionExecution, HealthSnapshot, DepartmentHandoff — each with the workflow that needs it |
 
+Of milestone 0.2.0, sessions and the audit events of the control plane
+exist as types, tables and changes of the store. No request starts or ends
+a session yet.
+
 ## The chain
 
 ```text
@@ -105,6 +109,34 @@ permissions its workflow needs, and nothing more.
 
 **Account scope** is part of a membership: `all` accounts of the tenant,
 or the accounts `assigned` to the person. See [Tenancy](./tenancy.md).
+
+## Sessions and their audit events
+
+These belong to the control plane, with users and memberships.
+
+**Session.** One sign-in of one person. It is found by the digest of its
+token, 64 characters of `0` to `9` and `a` to `f`; the token itself is
+stored nowhere. A digest is no secret: it does not lead back to the token.
+A session records how the person signed in (`development` is the one
+method), when it started, and when its lifetime ends.
+
+A session **lives** at an instant when it has not been ended, its lifetime
+has not passed, and its user is active. At the instant its lifetime ends
+it no longer lives. It is ended before that in one of two ways, and each
+is written down with its time: the person signs out, or signs in again with
+this session, which replaces it. A session whose lifetime has passed is not
+marked. Whether a session has started is not asked: two machines have two
+clocks, and signing out right after signing in must not fail for it.
+
+**AuditEvent of the control plane.** The record of one change: when, what
+(`session.started` or `session.ended`), who asked, the session, the
+reference of the request, and the facts of the change. It belongs to no
+tenant. It is never changed, removed or replaced. A change and its audit
+event happen together or not at all
+([ADR 0015](../adr/0015-a-change-and-its-audit-event-are-one-batch.md)).
+
+A session, an audit event and a request each have their own identifier
+type, because a change carries all three.
 
 ## Evidence
 

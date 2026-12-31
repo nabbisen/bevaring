@@ -40,6 +40,26 @@ fn identifier_types_do_not_mix() {
 }
 
 #[test]
+fn the_identifiers_of_a_change_have_one_textual_form() {
+    fn check<T>()
+    where
+        T: FromStr<Err = IdError> + ToString + core::fmt::Debug,
+    {
+        assert_eq!(SAMPLE.parse::<T>().unwrap().to_string(), SAMPLE);
+        for text in [&SAMPLE.to_uppercase(), &SAMPLE.replace('-', ""), ""] {
+            assert_eq!(
+                text.parse::<T>().unwrap_err(),
+                IdError::NotCanonicalUuid,
+                "{text:?}"
+            );
+        }
+    }
+    check::<SessionId>();
+    check::<AuditEventId>();
+    check::<RequestReference>();
+}
+
+#[test]
 fn valid_slugs_are_accepted() {
     for text in [
         "abc",
