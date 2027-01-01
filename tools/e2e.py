@@ -84,6 +84,16 @@ LAST_REQUEST_PATH = "/the-last-request-of-this-run"
 # How long the log is waited for. On a slow machine the record was seen some
 # milliseconds after its answer; the wait ends when it is there.
 LOG_TIMEOUT_S = 10.0
+# How long nothing is asked of a server before its last request. A record
+# names nothing of its request, so the record of the last request is known
+# by the time its reference begins with: the Worker made every reference
+# before it earlier than the pause, and makes this one after it. The Worker
+# reads a clock of its own for a reference, and it was seen up to a
+# millisecond behind the clock of this check (validation record, Run 10).
+# So the boundary between the two kinds lies half a pause before this check
+# reads its clock at the end of the pause, and the Worker's clock may be
+# half a pause behind or ahead.
+LAST_REQUEST_PAUSE_S = 0.2
 # The runtime keeps a description of the client in this file when it has
 # asked the platform for one over the network. The tools switch that off.
 CLIENT_DESCRIPTION = ROOT / "node_modules" / ".mf" / "cf.json"
@@ -348,6 +358,10 @@ class Server:
         # when the server was stopped. None: it was stopped without that
         # request, because the scenario failed.
         self.log_complete: bool | None = None
+        # The time, in milliseconds, that no reference but that of the last
+        # request reaches: half a pause before it was sent. None: the last
+        # request was not made.
+        self.last_request_after_ms: int | None = None
         self.mark = f"{label}-{self.port}"
         self.server: common.Server | None = None
 
@@ -383,20 +397,24 @@ class Server:
         """Asks for one last page, as nobody, and waits until the log holds what the server wrote about it.
 
         The line of the runtime's tool names the address, which nothing else
-        asks for. The record is known by its reference: a reference begins
-        with the time of its request in milliseconds (a UUID of version 7),
-        and every other request was answered before this one was sent.
+        asks for. The record is known by its reference, which begins with the
+        time of its request in milliseconds (a UUID of version 7): it is the
+        one reference that is younger than half a pause before the clock is
+        read here (`LAST_REQUEST_PAUSE_S`). This holds because a scenario
+        sends nothing during the pause, and whatever it sent before had
+        reached the Worker by then: it was answered, or given up seconds
+        earlier with a failed check.
         False: the log did not hold both after `timeout` seconds.
         """
-        # No request before this one shares its millisecond.
-        time.sleep(0.002)
+        time.sleep(LAST_REQUEST_PAUSE_S)
         asked_ms = time.time_ns() // 1_000_000
+        self.last_request_after_ms = asked_ms - int(LAST_REQUEST_PAUSE_S * 1000) // 2
         self.get(LAST_REQUEST_PATH, signed_in=False)
         line = f"[wrangler:info] GET {LAST_REQUEST_PATH} "
         deadline = time.monotonic() + timeout
         while True:
             try:
-                recorded = any(reference_ms(record) >= asked_ms for record in self.log_records())
+                recorded = len(self.records_of_the_last_request()) > 0
             except ValueError:
                 # A line that is being written.
                 recorded = False
@@ -405,6 +423,11 @@ class Server:
             if time.monotonic() >= deadline:
                 return False
             time.sleep(0.01)
+
+    def records_of_the_last_request(self) -> list[dict]:
+        """The records whose reference is younger than half a pause before the last request: one, when the log is as it should be."""
+        after = self.last_request_after_ms
+        return [] if after is None else [record for record in self.log_records() if reference_ms(record) >= after]
 
     def stop(self) -> None:
         """Stops the server this object started, and nothing else."""
@@ -1306,6 +1329,11 @@ def check_records(server: Server, report: Report, *, with_reason: bool = False) 
         server.log_complete is True,
         f"log: the record and the line of the last request were written within {LOG_TIMEOUT_S:.0f} s of its answer",
     )
+    # Two would mean that the server was asked something else in the second
+    # half of the pause or after it, and then the wait may have ended on the
+    # wrong one. One does not prove that it ended on the right one: that
+    # rests on nothing but this check asking the server.
+    report.equal(len(server.records_of_the_last_request()), 1, "log: the records that are younger than half a pause before the last request")
     records = server.log_records()
     # Every page of the Worker that this check received left a record, and
     # so did the page the server asked itself for when it started. Requests

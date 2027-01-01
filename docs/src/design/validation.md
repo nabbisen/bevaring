@@ -804,6 +804,73 @@ Run 1.
   of the repair is its own run.
 - That the server writes about its requests in their order is taken from
   these runs. It was not read in the runtime's code.
+- **2027-01-01.** How the repair of this run knew the record of the last
+  page was wrong, and the development team found it:
+  [Run 10](#run-10--two-clocks-in-the-end-to-end-gate-2027-01-01).
+
+## Run 10 — two clocks in the end-to-end gate (2027-01-01)
+
+### Question
+
+A record of the Worker names nothing of its request, so the gate of Run 9
+knew the record of its last page by the time its reference begins with:
+the record had to be no older than the gate's own clock, read just before
+the request was sent. The development team saw the gate fail twice on a
+record that was in the log, and measured that a reference can be a
+millisecond older than that reading. How often, and what holds instead?
+
+### Method
+
+The gate's own server class, asked for the last page again and again, on
+all cores and on one core; then the whole gate, as it was and corrected.
+The machine was quiet; in Run 9 it was loaded. Then a second reader, who
+had not written the correction, was asked to break it, by reading and by
+runs of their own, also on one core that a busy program shared. The
+versions are those of Run 1.
+
+### Results
+
+| # | Claim | Result |
+|---|---|---|
+| 92 | The time a reference begins with is never earlier than the clock of the gate, read before the request is sent. | **Disproven.** It was one millisecond earlier in 48 of 400 requests on all cores and in 43 of 400 on one core; the team measured 8 of 400. The two are two clocks: the Worker's is the runtime's, and it was up to a millisecond behind. The gate of Run 9 failed 3 of 6 whole runs here, each time on a record that was in the log. |
+| 93 | After a pause of 0.2 s in which nothing is asked of the server, the reference of the next request is younger than the middle of the pause, and every reference before is older. | **Proven as far as it was tried.** Over 119 requests on one core the reference lay between 0 and 4 ms after the clock read at the end of the pause; the boundary is 100 ms before it. (A 120th comparison met the record of the server's own first request: a slip of the measuring script.) The corrected gate: 20 whole runs (12 on all cores, 8 on one), none failed, 6,136 checks each time, and in every server exactly one record was younger than the boundary. The second reader: 30 more servers, each with exactly one such record; on a core shared with a busy program the reference of 100 requests lay 1 to 86 ms after the clock and never before it, so load moves a reference away from the boundary. A request planted 160 ms into the pause, or between the reading of the clock and the last page, failed the new check with 2 for 1. One planted 40 ms into the pause did not, and need not: its record is older than the boundary and is not taken for the last. |
+| 94 | The corrected gate fails when the record of the last page cannot be known. | **Proven** by four planted defects, one at a time: the boundary in the future, the boundary an hour back (every record counts: the new check fails with 9 for 1), the tool's line never comes, the last page is not asked for. |
+| 95 | A process that was killed shows the mark of its run for as long as it holds its port. | **Disproven**, and this is why another check of the gate fails now and then (see the limits). The gate knows the processes of a run by a variable of their environment and asks the port once, when none shows it. A process that is ending shows no environment before its sockets are closed: of 120 processes that listened on a port and were killed, 116 still accepted a connection at the moment their mark was gone, whether they held 16 MiB or 1 GiB. |
+
+### Limits of this run
+
+- The rule rests on the Worker's clock and the gate's being less than
+  100 ms apart, in either direction. The Worker's was seen behind by one
+  millisecond at most, in 2,800 requests of which the second reader sent
+  2,000. A reference that is later than the gate's reading says nothing of
+  the clocks: the request was still on its way. It is an assumption with a
+  wide margin and a check behind it, not a proof, and it was tried on one
+  machine.
+- A clock that is set back while the gate runs makes the gate fail and
+  never pass: by 100 ms or more during the pause, the record before counts
+  as young, and between the two readings the last record counts as old.
+  Read, not tried.
+- It also rests on the gate sending nothing during the pause, and on
+  whatever it sent before having reached the Worker by then. Every request
+  of a scenario is answered before the next is sent, but for two that are
+  given up after seconds, long before the scenario ends.
+- Exactly one young record does not prove that the wait ended on the
+  record of the last page: a request that nothing counts, arriving in that
+  time while the true record is lost, would look the same. Nothing but the
+  gate asks the server: in 50 s of waiting no record appeared by itself.
+- A line of the log that cannot be read ends the gate with a trace and not
+  with a failed check. That was so before this run.
+- Why Run 9 did not see claim 92 fail is a guess and not shown: the
+  machine was loaded then, a request took longer to arrive, and a clock
+  that is a millisecond behind no longer mattered. Continuous integration
+  runs on a slower machine and passed for the same reason, as far as can
+  be told.
+- Another check failed twice: once in 26 runs on the quiet machine, and in
+  the second reader's one run on a shared core. After the tool was killed
+  while its server started, something listened on its port, and no
+  process of the run was left. Claim 95 is the cause. The check is not
+  repaired in this run: it asks the port once, and it has to wait for the
+  port as it waits for the processes.
 
 ## Platform facts verified in documentation (2026-12-29)
 
