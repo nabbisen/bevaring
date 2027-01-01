@@ -9,6 +9,7 @@ fn reply(status: StatusCode, locale: Locale, remember: bool) -> Reply {
         locale: LocaleDecision { locale, remember },
         head_only: false,
         location: None,
+        allow: None,
         sign_in_cookie: None,
     }
 }
@@ -73,11 +74,11 @@ fn every_response_carries_the_security_headers() {
 #[test]
 fn a_redirect_names_its_address_and_sign_in_sets_its_cookie() {
     let cookie =
-        "bevaring_dev_key=0123456789abcdef0123456789abcdef; Path=/; SameSite=Lax; HttpOnly";
+        "bevaring_session=0123456789abcdef0123456789abcdef; Path=/; HttpOnly; SameSite=Lax";
     let mut signed_in = reply(StatusCode::SEE_OTHER, Locale::Ja, true);
     signed_in.location = Some("/".to_owned());
     signed_in.sign_in_cookie = Some(Secret::new(cookie.to_owned()));
-    // What a response is built from holds the key, and does not print it.
+    // What a response is built from holds a token, and does not print it.
     assert!(!format!("{signed_in:?}").contains("0123456789abcdef"));
     let response = build(signed_in, Some(Environment::Local));
     assert_eq!(response.status(), StatusCode::SEE_OTHER);
@@ -90,7 +91,7 @@ fn a_redirect_names_its_address_and_sign_in_sets_its_cookie() {
         "bevaring_locale=ja; Path=/; Max-Age=31536000; SameSite=Lax; HttpOnly"
     );
     assert_eq!(cookies[1], cookie);
-    // The cookie of sign-in holds a key, and a dump of the headers does
+    // The cookie of sign-in holds a token, and a dump of the headers does
     // not show it. The language is no secret.
     assert!(cookies[1].is_sensitive());
     assert!(!cookies[0].is_sensitive());
@@ -162,11 +163,21 @@ fn a_chosen_language_is_remembered_in_a_restricted_cookie() {
 
 #[test]
 fn a_refused_method_is_told_which_methods_are_accepted() {
+    for allowed in [SERVER_METHODS, PAGE_METHODS] {
+        let mut refused = reply(StatusCode::METHOD_NOT_ALLOWED, Locale::En, false);
+        refused.allow = Some(allowed);
+        let response = build(refused, Some(Environment::Local));
+        assert_eq!(header(&response, "allow"), Some(allowed));
+    }
+    assert_eq!(
+        (SERVER_METHODS, PAGE_METHODS),
+        ("GET, HEAD, POST", "GET, HEAD")
+    );
     let response = build(
-        reply(StatusCode::METHOD_NOT_ALLOWED, Locale::En, false),
+        reply(StatusCode::OK, Locale::En, false),
         Some(Environment::Local),
     );
-    assert_eq!(header(&response, "allow"), Some("GET, HEAD"));
+    assert_eq!(header(&response, "allow"), None);
 }
 
 #[test]

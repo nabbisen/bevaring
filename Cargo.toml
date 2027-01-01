@@ -32,6 +32,8 @@ leptos = { version = "=0.8.23", default-features = false, features = ["ssr"] }
 
 bytes = "1.12"
 form_urlencoded = "1.2"
+# The random source. In the Workers runtime it is the one of Web Crypto.
+getrandom = "0.4.4"
 hmac = "0.13.0"
 http = "1.6"
 http-body-util = "0.1.5"

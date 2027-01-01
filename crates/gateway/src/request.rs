@@ -1,20 +1,38 @@
 //! What the pipeline needs to know about a request, and nothing more.
 
-use bevaring_ui::links::LOCALE_PARAMETER;
+use bevaring_ui::links::{LOCALE_PARAMETER, SIGN_IN_KEY_PARAMETER};
 use http::Method;
-use http::header::{ACCEPT_LANGUAGE, COOKIE, HOST};
+use http::header::{ACCEPT_LANGUAGE, CONTENT_LENGTH, CONTENT_TYPE, COOKIE, HOST};
 use http::request::Parts;
 
-use crate::auth::{SIGN_IN_KEY_PARAMETER, development_key_cookie};
 use crate::locale::LOCALE_COOKIE;
 use crate::secret::Secret;
+use crate::session::{SessionToken, cookie_name};
 
 #[cfg(test)]
 mod tests;
 
-/// A request for a page.
+/// The field by which a browser says what site a request comes from.
+const SEC_FETCH_SITE: &str = "sec-fetch-site";
+
+/// What a browser names the body of a form, as this service reads one.
+const FORM_CONTENT: &[u8] = b"application/x-www-form-urlencoded";
+
+/// How long a body is, as the request states it. This is a claim: the body
+/// is counted while it is read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StatedLength {
+    /// The request states no length.
+    Unsaid,
+    /// It states this number. One too large to hold is held as the largest.
+    Number(u64),
+    /// It states something that is no number, or states it twice.
+    NotANumber,
+}
+
+/// The head of a request.
 ///
-/// The body is not part of it: no page of this version accepts one.
+/// The body is not part of it: it is read only after the head is admitted.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PageRequest<'a> {
     /// The method.
@@ -33,9 +51,16 @@ pub struct PageRequest<'a> {
     pub accept_language: Option<&'a str>,
     /// The key a link to development sign-in carries, as it was written.
     pub sign_in_key: Option<Secret<String>>,
-    /// The key the browser holds after development sign-in, as it was
-    /// written.
-    pub session_key: Option<Secret<&'a str>>,
+    /// The session token in the cookie of the request's port.
+    pub session: Option<SessionToken>,
+    /// Whether the browser says that the request comes from another origin,
+    /// or from none: `Sec-Fetch-Site` with any value but `same-origin`, or
+    /// more than one such field.
+    pub cross_site: bool,
+    /// Whether the one `Content-Type` field names the body of a form.
+    pub form_content: bool,
+    /// How long the request says its body is.
+    pub stated_length: StatedLength,
 }
 
 /// A request whose head could not be read: its method, its address or one
@@ -85,6 +110,25 @@ impl<'a> PageRequest<'a> {
                 .iter()
                 .find_map(|value| cookie_value(value.as_bytes(), wanted))
         };
+        // A field is judged only when there is one of it.
+        let only = |name| {
+            let mut values = parts.headers.get_all(name).iter();
+            (values.next(), values.next())
+        };
+        let cross_site = match only(SEC_FETCH_SITE) {
+            (None, _) => false,
+            (Some(value), None) => value.as_bytes() != b"same-origin",
+            (Some(_), Some(_)) => true,
+        };
+        let form_content = match only(CONTENT_TYPE.as_str()) {
+            (Some(value), None) => names_a_form(value.as_bytes()),
+            _ => false,
+        };
+        let stated_length = match only(CONTENT_LENGTH.as_str()) {
+            (None, _) => StatedLength::Unsaid,
+            (Some(value), None) => length_of(value.as_bytes()),
+            (Some(_), Some(_)) => StatedLength::NotANumber,
+        };
         Self {
             method: &parts.method,
             host,
@@ -94,9 +138,39 @@ impl<'a> PageRequest<'a> {
             locale_cookie: cookie(LOCALE_COOKIE),
             accept_language: header(ACCEPT_LANGUAGE),
             sign_in_key: parameter(SIGN_IN_KEY_PARAMETER).map(Secret::new),
-            session_key: cookie(&development_key_cookie(port)).map(Secret::new),
+            session: cookie(&cookie_name(port)).and_then(SessionToken::from_cookie),
+            cross_site,
+            form_content,
+            stated_length,
         }
     }
+}
+
+/// Whether a `Content-Type` value names the body of a form. Its parameters,
+/// after the first `;`, are not read.
+fn names_a_form(value: &[u8]) -> bool {
+    let named = value.split(|byte| *byte == b';').next().unwrap_or_default();
+    let mut named = named;
+    while let [b' ', rest @ ..] = named {
+        named = rest;
+    }
+    while let [rest @ .., b' '] = named {
+        named = rest;
+    }
+    named.eq_ignore_ascii_case(FORM_CONTENT)
+}
+
+/// Reads a `Content-Length` value: a number is one or more of the digits
+/// `0` to `9` and nothing else.
+fn length_of(value: &[u8]) -> StatedLength {
+    if value.is_empty() || !value.iter().all(u8::is_ascii_digit) {
+        return StatedLength::NotANumber;
+    }
+    StatedLength::Number(value.iter().fold(0_u64, |number, digit| {
+        number
+            .saturating_mul(10)
+            .saturating_add(u64::from(digit - b'0'))
+    }))
 }
 
 /// The host and the port of a `Host` header value. `None` when the value

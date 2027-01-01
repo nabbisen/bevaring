@@ -1,26 +1,31 @@
 //! The entry point in the Workers runtime.
 //!
 //! Everything here is glue: read the configuration, read the request, bind
-//! the database, call the pipeline, write the log entry. It is exercised
-//! by the end-to-end gate.
+//! the database, call the pipeline, read the body of a `POST` when the
+//! pipeline says so, write the log entry. It is exercised by the end-to-end
+//! gate.
 
+use bevaring_core::id::{AuditEventId, RequestReference, SessionId};
 use bevaring_core::time::Timestamp;
 use bevaring_core::uuid::Uuid;
 use bevaring_platform_cloudflare::d1::{D1, D1Store};
 use bytes::Bytes;
 use http::request::Parts;
 use http::{HeaderName, HeaderValue, Method, Request, Response, Uri};
-use http_body_util::Full;
+use http_body_util::{BodyExt, Full};
 use worker::js_sys::{Array, Reflect};
 use worker::wasm_bindgen::JsValue;
-use worker::{Context, Date, Env, console_error, console_log, event, web_sys};
+use worker::{Body, Context, Date, Env, console_error, console_log, event, web_sys};
 
+use crate::auth::NewSession;
 use crate::config::{
     Config, ConfigError, DATABASE_BINDING, DEVELOPMENT_KEY_VARIABLE, DEVELOPMENT_USER_VARIABLE,
     ENVIRONMENT_VARIABLE, Setting,
 };
-use crate::handler::{self, Handled};
+use crate::form::BodyCount;
+use crate::handler::{self, Admission, Handled};
 use crate::request::{PageRequest, UnreadableRequest};
+use crate::session::SessionToken;
 
 /// A configuration variable, as the runtime holds it.
 ///
@@ -66,6 +71,39 @@ fn head_of(request: &web_sys::Request, method: &str) -> Option<Parts> {
     Some(parts)
 }
 
+/// Reads the body of a request, piece by piece, until its end or until the
+/// count says enough. `None` when it cannot be read that far.
+async fn read_body(request: &web_sys::Request) -> Option<BodyCount> {
+    let mut count = BodyCount::new();
+    let Some(stream) = request.body() else {
+        return Some(count);
+    };
+    let mut body = Body::new(stream);
+    while let Some(frame) = body.frame().await {
+        // Anything that is not data says nothing of the bytes of the body.
+        if let Ok(piece) = frame.ok()?.into_data()
+            && !count.take(&piece)
+        {
+            break;
+        }
+    }
+    Some(count)
+}
+
+/// What a sign-in needs new: a token from the random source of the runtime,
+/// and three identifiers.
+fn new_session() -> Result<NewSession, String> {
+    let mut token = [0; SessionToken::BYTES];
+    getrandom::fill(&mut token)
+        .map_err(|error| format!("the random source of the runtime failed: {error}"))?;
+    Ok(NewSession {
+        token: SessionToken::from_bytes(token),
+        session: SessionId::from_uuid(Uuid::now_v7()),
+        started: AuditEventId::from_uuid(Uuid::now_v7()),
+        ended: AuditEventId::from_uuid(Uuid::now_v7()),
+    })
+}
+
 /// Answers a request.
 ///
 /// The request arrives as the runtime holds it and is read here, within
@@ -83,7 +121,10 @@ async fn fetch(
 ) -> worker::Result<Response<Full<Bytes>>> {
     let started = Date::now().as_millis();
     let now = Timestamp::from_unix_millis(i64::try_from(started).unwrap_or(i64::MAX));
-    let reference = Uuid::now_v7().to_string();
+    // One value for the request: its log entry, an error page and the audit
+    // record of a change name it by this.
+    let id = RequestReference::from_uuid(Uuid::now_v7());
+    let reference = id.to_string();
 
     let usable = Config::from_settings(
         &setting(&env, ENVIRONMENT_VARIABLE),
@@ -114,9 +155,19 @@ async fn fetch(
         (Ok((config, _store)), Err(unreadable)) => {
             handler::malformed(*unreadable, &reference, config.environment())
         }
-        (Ok((config, store)), Ok(request)) => {
-            handler::handle(config, store, request, now, &reference).await
-        }
+        (Ok((config, store)), Ok(head)) => match handler::admit(config, head, &reference) {
+            Admission::Refused(handled) => *handled,
+            Admission::Read(read) => handler::handle(config, store, read, now, &reference).await,
+            Admission::Post(post) => match read_body(&request).await {
+                None => handler::unreadable_body(config, post, &reference),
+                Some(body) => match new_session() {
+                    Ok(new) => {
+                        handler::handle_post(config, store, post, body.bytes(), new, now, id).await
+                    }
+                    Err(detail) => handler::random_source_failed(config, post, &reference, detail),
+                },
+            },
+        },
     };
 
     record.duration_ms = Some(Date::now().as_millis().saturating_sub(started));

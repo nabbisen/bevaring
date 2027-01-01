@@ -4,7 +4,10 @@ use bevaring_core::account::Account;
 use bevaring_core::evidence::{
     Priority, Source, SourceKind, SupportTicket, Touchpoint, TouchpointKind,
 };
-use bevaring_core::id::{AccountId, SourceId, TenantId, TicketId, TouchpointId, UserId};
+use bevaring_core::id::{
+    AccountId, AuditEventId, SessionId, SourceId, TenantId, TicketId, TouchpointId, UserId,
+};
+use bevaring_core::session::{SESSION_LIFETIME, TokenDigest};
 use bevaring_core::time::days;
 use bevaring_core::uuid::Uuid;
 use http::Request;
@@ -13,6 +16,9 @@ use scraper::{Html, Selector};
 
 use super::*;
 use crate::config::Setting;
+use crate::session::SessionToken;
+
+mod post;
 
 const MANAGER: u128 = 0x1;
 const CSM: u128 = 0x2;
@@ -148,6 +154,16 @@ fn store() -> MemoryStore {
     data.accounts = vec![account(HINODE, "Hinode Foods", None)];
     data.sources = vec![source("Beta support desk")];
     data.tickets = vec![ticket(1, HINODE, "Beta secret subject", 3)];
+
+    // Each of them is signed in with a session of their own.
+    for user in [MANAGER, CSM, ADMIN, OUTSIDER] {
+        store.add_session(
+            SessionId::from_uuid(Uuid::from_u128(0x5e00 + user)),
+            digest_of(token_of(user)),
+            UserId::from_uuid(Uuid::from_u128(user)),
+            now().plus(SESSION_LIFETIME),
+        );
+    }
     store
 }
 
@@ -168,19 +184,43 @@ fn config_without_sign_in(environment: &str) -> Config {
     Config::from_settings(&text(environment), &Setting::Unset, &Setting::Unset).unwrap()
 }
 
-/// A request from a browser that holds the cookie of development sign-in
-/// for the server these tests address, on port 8787.
-fn signed_in(request: http::request::Builder) -> http::request::Builder {
-    request.header("cookie", format!("bevaring_dev_key_8787={KEY}"))
+/// The token of the session of a user in these tests: every byte of it is
+/// the user's number.
+fn token_of(user: u128) -> SessionToken {
+    SessionToken::from_bytes([u8::try_from(user).unwrap(); SessionToken::BYTES])
 }
 
-/// A request that holds the key in the cookie of port 8787 and in the
-/// cookie of a server without a port: whatever refuses it, it is not a
+/// That token as a cookie writes it.
+fn written(user: u128) -> String {
+    format!("{user:02x}").repeat(SessionToken::BYTES)
+}
+
+/// The digest of a token under the key of these tests.
+fn digest_of(token: SessionToken) -> TokenDigest {
+    token
+        .digest(config(MANAGER).development_sign_in().unwrap().key())
+        .unwrap()
+}
+
+/// A request from a browser that holds the cookie of a user's session at the
+/// server these tests address, on port 8787.
+fn signed_in_as(user: u128, request: http::request::Builder) -> http::request::Builder {
+    request.header("cookie", format!("bevaring_session_8787={}", written(user)))
+}
+
+/// A request from the manager's browser.
+fn signed_in(request: http::request::Builder) -> http::request::Builder {
+    signed_in_as(MANAGER, request)
+}
+
+/// A request that holds the manager's token in the cookie of port 8787 and
+/// in the cookie of a server without a port: whatever refuses it, it is not a
 /// missing cookie.
-fn holding_the_key(request: http::request::Builder) -> http::request::Builder {
+fn holding_a_session(request: http::request::Builder) -> http::request::Builder {
+    let token = written(MANAGER);
     request.header(
         "cookie",
-        format!("bevaring_dev_key={KEY}; bevaring_dev_key_8787={KEY}"),
+        format!("bevaring_session={token}; bevaring_session_8787={token}"),
     )
 }
 
@@ -193,25 +233,70 @@ fn parts(request: http::request::Builder) -> Parts {
     request.body(()).unwrap().into_parts().0
 }
 
-/// Serves a request built from `request` as the given user.
-fn serve_with(store: &MemoryStore, config: &Config, request: http::request::Builder) -> Handled {
-    let parts = parts(request);
-    block_on(handle(
-        config,
-        store,
-        &PageRequest::from_parts(&parts),
-        now(),
-        "ref-1",
-    ))
+/// What a sign-in of these tests is made of.
+fn new_session() -> NewSession {
+    NewSession {
+        token: SessionToken::from_bytes([0x77; SessionToken::BYTES]),
+        session: SessionId::from_uuid(Uuid::from_u128(0x100)),
+        started: AuditEventId::from_uuid(Uuid::from_u128(0x101)),
+        ended: AuditEventId::from_uuid(Uuid::from_u128(0x102)),
+    }
 }
 
-/// Serves `GET path` on the loopback host as the given user, signed in.
+/// The reference of a `POST` in these tests.
+fn post_reference() -> RequestReference {
+    RequestReference::from_uuid(Uuid::from_u128(0x103))
+}
+
+/// Serves a request as the entry point does, with this body.
+fn serve_body<S>(
+    store: &S,
+    config: &Config,
+    request: http::request::Builder,
+    body: &[u8],
+) -> Handled
+where
+    S: Directory + AccountStore + EvidenceStore + DirectoryChanges,
+{
+    let parts = parts(request);
+    let request = PageRequest::from_parts(&parts);
+    match admit(config, &request, "ref-1") {
+        Admission::Refused(handled) => *handled,
+        Admission::Read(read) => block_on(handle(config, store, read, now(), "ref-1")),
+        Admission::Post(post) => block_on(handle_post(
+            config,
+            store,
+            post,
+            body,
+            new_session(),
+            now(),
+            post_reference(),
+        )),
+    }
+}
+
+/// Serves a request without a body.
+fn serve_with<S>(store: &S, config: &Config, request: http::request::Builder) -> Handled
+where
+    S: Directory + AccountStore + EvidenceStore + DirectoryChanges,
+{
+    serve_body(store, config, request, b"")
+}
+
+/// Serves `GET path` on the loopback host, signed in as the given user.
 fn get(user: u128, path: &str) -> Handled {
     serve_with(
         &store(),
-        &config(user),
-        signed_in(Request::get(format!("http://localhost:8787{path}"))),
+        &config(MANAGER),
+        signed_in_as(user, Request::get(format!("http://localhost:8787{path}"))),
     )
+}
+
+/// The head of a `POST` of a form, as a browser on the same origin sends it.
+fn form_post(uri: &str) -> http::request::Builder {
+    Request::post(uri)
+        .header("sec-fetch-site", "same-origin")
+        .header("content-type", "application/x-www-form-urlencoded")
 }
 
 fn header<'a>(handled: &'a Handled, name: &str) -> Option<&'a str> {
@@ -470,6 +555,10 @@ fn assert_not_signed_in(handled: &Handled, case: &str) -> String {
     assert!(texts(handled, "header .who").is_empty(), "{case}");
     assert!(!handled.response.body().contains("Alpha"), "{case}");
     assert!(!handled.response.body().contains(KEY), "{case}");
+    assert!(
+        !handled.response.body().contains(&written(MANAGER)),
+        "{case}"
+    );
     assert_eq!(header(handled, "set-cookie"), None, "{case}");
     assert_eq!(header(handled, "location"), None, "{case}");
     assert_eq!(handled.record.outcome, "unauthenticated", "{case}");
@@ -479,15 +568,28 @@ fn assert_not_signed_in(handled: &Handled, case: &str) -> String {
 }
 
 #[test]
-fn without_the_key_nothing_is_served_and_nothing_is_revealed() {
+fn without_a_session_nothing_is_served_and_nothing_is_revealed() {
     let store = store();
     let config = config(MANAGER);
-    let wrong_key = format!("bevaring_dev_key_8787={}x", &KEY[1..]);
-    // The key, in the cookie of a server on another port and of one
-    // without a port.
-    let other_port = format!("bevaring_dev_key_8788={KEY}");
-    let no_port = format!("bevaring_dev_key={KEY}");
-    let requests = [
+    let token = written(MANAGER);
+    let cookies = [
+        // Nothing, and what is no token.
+        "bevaring_session_8787=".to_owned(),
+        format!("bevaring_session_8787={}", &token[1..]),
+        format!("bevaring_session_8787={token}0"),
+        format!("bevaring_session_8787=x{}", &token[1..]),
+        // A token of no session.
+        format!("bevaring_session_8787={}", written(0x66)),
+        // The token in the cookie of a server on another port, and of one
+        // without a port.
+        format!("bevaring_session_8788={token}"),
+        format!("bevaring_session={token}"),
+        // The key of the run in a cookie, as the version before held it and
+        // under the name of a session.
+        format!("bevaring_dev_key_8787={KEY}; bevaring_dev_key={KEY}"),
+        format!("bevaring_session_8787={KEY}; bevaring_session={KEY}"),
+    ];
+    let mut requests = vec![
         // No cookie: a page, a page of a tenant, an address that is no
         // page, and the address of sign-in.
         Request::get("http://localhost:8787/"),
@@ -495,24 +597,23 @@ fn without_the_key_nothing_is_served_and_nothing_is_revealed() {
         Request::get("http://localhost:8787/nothing"),
         Request::get("http://localhost:8787/auth/development"),
         Request::get("http://localhost:8787/auth/development?key=guess"),
-        // A cookie that does not hold the key.
-        Request::get("http://localhost:8787/").header("cookie", "bevaring_dev_key_8787="),
-        Request::get("http://localhost:8787/").header("cookie", wrong_key),
-        // The key in the cookie of another server.
-        Request::get("http://localhost:8787/").header("cookie", other_port),
-        Request::get("http://localhost:8787/").header("cookie", no_port),
         // The key in the address of a page is not a sign-in.
         Request::get(format!("http://localhost:8787/?key={KEY}")),
-        // The key, but not on a loopback host.
-        holding_the_key(Request::get("http://bevaring.example/t/alpha/accounts")),
-        holding_the_key(Request::get(
+        // A session, but not on a loopback host.
+        holding_a_session(Request::get("http://bevaring.example/t/alpha/accounts")),
+        holding_a_session(Request::get(
             "http://bevaring.example:8787/t/alpha/accounts",
         )),
-        holding_the_key(Request::get("http://192.0.2.10:8787/")),
-        holding_the_key(Request::get("/").header("host", "bevaring.example")),
-        holding_the_key(Request::get("/").header("host", "bevaring.example:8787")),
-        holding_the_key(Request::get("/")),
+        holding_a_session(Request::get("http://192.0.2.10:8787/")),
+        holding_a_session(Request::get("/").header("host", "bevaring.example")),
+        holding_a_session(Request::get("/").header("host", "bevaring.example:8787")),
+        holding_a_session(Request::get("/")),
     ];
+    requests.extend(
+        cookies
+            .iter()
+            .map(|cookie| Request::get("http://localhost:8787/").header("cookie", cookie)),
+    );
     let mut pages = Vec::new();
     for (case, request) in requests.into_iter().enumerate() {
         let handled = serve_with(&store, &config, request);
@@ -524,7 +625,7 @@ fn without_the_key_nothing_is_served_and_nothing_is_revealed() {
 }
 
 #[test]
-fn where_development_sign_in_is_not_configured_the_key_is_worth_nothing() {
+fn where_development_sign_in_is_not_configured_key_and_token_are_worth_nothing() {
     let store = store();
     let mut pages = Vec::new();
     for environment in ["local", "staging", "production"] {
@@ -548,185 +649,40 @@ fn where_development_sign_in_is_not_configured_the_key_is_worth_nothing() {
 }
 
 #[test]
-fn a_development_user_the_directory_does_not_know_is_not_signed_in_and_is_told_so() {
-    let store = store();
-    let config = config(0xdead);
+fn a_session_opens_nothing_once_it_has_ended_or_expired() {
     let uri = "http://localhost:8787/t/alpha/accounts";
-    // Only the holder of the key learns that the user is the problem.
-    let with_key = serve_with(&store, &config, signed_in(Request::get(uri)));
-    let page = assert_not_signed_in(&with_key, "with the key");
-    assert!(page.contains("is not an active user in this database"));
+    let open =
+        |store: &MemoryStore| serve_with(store, &config(MANAGER), signed_in(Request::get(uri)));
 
-    let without_key = serve_with(&store, &config, Request::get(uri));
-    let page = assert_not_signed_in(&without_key, "without the key");
-    assert!(page.contains("Open the sign-in link"));
-}
+    assert_eq!(open(&store()).response.status(), StatusCode::OK);
 
-#[test]
-fn the_address_of_sign_in_exchanges_the_key_for_the_cookie() {
-    let store = store();
-    let config = config(MANAGER);
-    let uri = format!("http://localhost:8787/auth/development?key={KEY}");
-    let handled = serve_with(&store, &config, Request::get(&uri));
-    assert_eq!(handled.response.status(), StatusCode::SEE_OTHER);
-    assert_eq!(header(&handled, "location"), Some("/"));
-    let cookie = format!("bevaring_dev_key_8787={KEY}; Path=/; SameSite=Lax; HttpOnly");
-    assert_eq!(headers(&handled, "set-cookie"), [cookie.as_str()]);
-    // A browser follows the redirect. Whatever shows the page instead
-    // finds the same way on it.
-    assert_eq!(texts(&handled, "h1"), ["Signed in"]);
-    assert_eq!(texts(&handled, "main a"), ["Continue to the start page"]);
-    assert_eq!(handled.record.route, "/auth/development");
-    assert_eq!(handled.record.outcome, "signed_in");
-    assert_eq!(handled.record.status, 303);
-    assert!(!handled.record.is_failure());
+    let mut ended = store();
+    ended.end_session_of(&digest_of(token_of(MANAGER)));
+    assert_not_signed_in(&open(&ended), "ended");
 
-    // The key is in the cookie and nowhere else: not on the page, not in
-    // the log entry, and not in a dump of the response.
-    assert!(!handled.response.body().contains(KEY));
-    assert!(!handled.record.to_string().contains(KEY));
-    assert!(!format!("{handled:?}").contains(KEY));
-
-    // The cookie is what signs the browser in.
-    let pair = cookie.split(';').next().unwrap();
-    let page = serve_with(
-        &store,
-        &config,
-        Request::get("http://localhost:8787/").header("cookie", pair),
+    let mut expired = store();
+    expired.add_session(
+        SessionId::from_uuid(Uuid::from_u128(0x5e00 + MANAGER)),
+        digest_of(token_of(MANAGER)),
+        UserId::from_uuid(Uuid::from_u128(MANAGER)),
+        now(),
     );
-    assert_eq!(page.response.status(), StatusCode::OK);
-    assert_eq!(texts(&page, "header .who"), ["Signed in as Mika Manager"]);
-    // A page sets the cookie never again.
-    assert_eq!(header(&page, "set-cookie"), None);
-
-    // A `HEAD` request gets the same answer without the page.
-    let head = serve_with(&store, &config, Request::head(&uri));
-    assert_eq!(head.response.status(), StatusCode::SEE_OTHER);
-    assert_eq!(head.response.headers(), handled.response.headers());
-    assert!(head.response.body().is_empty());
-
-    // A language chosen in the same address is remembered as well.
-    let japanese = serve_with(&store, &config, Request::get(format!("{uri}&lang=ja")));
-    assert_eq!(japanese.response.status(), StatusCode::SEE_OTHER);
-    assert_eq!(texts(&japanese, "h1"), ["サインインしました"]);
-    let cookies = headers(&japanese, "set-cookie");
-    assert_eq!(cookies.len(), 2);
-    assert!(cookies[0].starts_with("bevaring_locale=ja;"));
-    assert_eq!(cookies[1], cookie);
+    assert_not_signed_in(&open(&expired), "expired");
 }
 
 #[test]
-fn a_browser_stays_signed_in_to_two_local_servers() {
-    // Two servers on one host, each with a user and a key of its own. A
-    // browser keeps cookies by host, so each server is sent both cookies.
-    let store = store();
-    let first = config(MANAGER);
-    let second_key = "the-key-of-the-second-server-0123456789";
-    let second = Config::from_settings(&text("local"), &text(&id(CSM)), &text(second_key)).unwrap();
-    let cookie_of = |handled: &Handled| {
-        let cookie = header(handled, "set-cookie").unwrap();
-        cookie.split(';').next().unwrap().to_owned()
-    };
-    let at_first = cookie_of(&serve_with(
-        &store,
-        &first,
-        Request::get(format!("http://localhost:8787/auth/development?key={KEY}")),
-    ));
-    let at_second = cookie_of(&serve_with(
-        &store,
-        &second,
-        Request::get(format!(
-            "http://localhost:8788/auth/development?key={second_key}"
-        )),
-    ));
-    assert_eq!(at_first, format!("bevaring_dev_key_8787={KEY}"));
-    assert_eq!(at_second, format!("bevaring_dev_key_8788={second_key}"));
-
-    // Whichever order the browser sends them in, each server finds its own.
-    for both in [
-        format!("{at_first}; {at_second}"),
-        format!("{at_second}; {at_first}"),
-    ] {
-        let page = serve_with(
-            &store,
-            &first,
-            Request::get("http://localhost:8787/").header("cookie", &both),
-        );
-        assert_eq!(texts(&page, "header .who"), ["Signed in as Mika Manager"]);
-        let page = serve_with(
-            &store,
-            &second,
-            Request::get("http://localhost:8788/").header("cookie", &both),
-        );
-        assert_eq!(texts(&page, "header .who"), ["Signed in as Chika Csm"]);
-    }
-
-    // The key of one server is worth nothing at the other, in either cookie.
-    let swapped = format!("bevaring_dev_key_8787={second_key}; bevaring_dev_key_8788={KEY}");
-    let refused = serve_with(
-        &store,
-        &first,
-        Request::get("http://localhost:8787/").header("cookie", &swapped),
-    );
-    assert_not_signed_in(&refused, "the key of the other server");
-}
-
-#[test]
-fn the_first_key_of_an_address_counts() {
-    let store = store();
-    let config = config(MANAGER);
-    for (query, status) in [
-        (format!("key={KEY}&key=wrong"), StatusCode::SEE_OTHER),
-        (format!("key=wrong&key={KEY}"), StatusCode::FORBIDDEN),
-        (format!("x=1&key={KEY}"), StatusCode::SEE_OTHER),
-        // The name of a parameter is read the way a form writes it.
-        (format!("%6bey={KEY}"), StatusCode::SEE_OTHER),
-        (format!("KEY={KEY}"), StatusCode::FORBIDDEN),
-        (format!("key={KEY}%20"), StatusCode::FORBIDDEN),
-        (format!("key=%20{KEY}"), StatusCode::FORBIDDEN),
-        (String::new(), StatusCode::FORBIDDEN),
-    ] {
-        let uri = format!("http://localhost:8787/auth/development?{query}");
-        let handled = serve_with(&store, &config, Request::get(&uri));
-        assert_eq!(handled.response.status(), status, "{query}");
-        assert_eq!(
-            header(&handled, "set-cookie").is_some(),
-            status == StatusCode::SEE_OTHER,
-            "{query}"
-        );
-    }
-    // The address of sign-in answers the key and nothing else: a browser
-    // that is signed in already and presents no key is refused there like
-    // every request without the key.
+fn a_session_of_a_user_who_is_not_active_is_nobody_and_the_person_is_sent_to_the_link() {
+    let mut store = store();
+    store.remove_principal(UserId::from_uuid(Uuid::from_u128(MANAGER)));
     let handled = serve_with(
         &store,
-        &config,
-        signed_in(Request::get("http://localhost:8787/auth/development")),
+        &config(MANAGER),
+        signed_in(Request::get("http://localhost:8787/t/alpha/accounts")),
     );
-    assert_not_signed_in(&handled, "the address of sign-in without a key");
-}
-
-#[test]
-fn the_address_of_sign_in_needs_no_directory_and_accepts_no_other_method() {
-    let mut store = store();
-    // The key is the proof. Who the user is, each page finds out anew.
-    store.set_unavailable(true);
-    let config = config(MANAGER);
-    let uri = format!("http://localhost:8787/auth/development?key={KEY}");
-    let handled = serve_with(&store, &config, Request::get(&uri));
-    assert_eq!(handled.response.status(), StatusCode::SEE_OTHER);
-
-    let posted = serve_with(&store, &config, Request::post(&uri));
-    assert_eq!(posted.response.status(), StatusCode::METHOD_NOT_ALLOWED);
-    assert_eq!(header(&posted, "set-cookie"), None);
-
-    // The address is exact.
-    let store = self::store();
-    for path in ["/auth/development/", "/auth", "/auth/development/x"] {
-        let uri = format!("http://localhost:8787{path}?key={KEY}");
-        let handled = serve_with(&store, &config, Request::get(&uri));
-        assert_not_signed_in(&handled, path);
-    }
+    // The link tells them the rest.
+    let page = assert_not_signed_in(&handled, "an inactive user");
+    assert!(page.contains("Open the sign-in link"));
+    assert!(!page.contains("is not an active user"));
 }
 
 #[test]
@@ -751,8 +707,10 @@ fn a_request_that_cannot_be_read_is_a_bad_request() {
     assert!(head.response.body().is_empty());
     assert_eq!(head.record.method, "HEAD");
 
+    let post = malformed(unreadable("POST"), "ref-4", Environment::Local);
+    assert_eq!(post.record.method, "POST");
     // The log never repeats a method name it does not know.
-    for method in ["POST", "get", "PROPFIND", "", "G\nET"] {
+    for method in ["post", "get", "PROPFIND", "", "G\nET"] {
         let other = malformed(unreadable(method), "ref-4", Environment::Production);
         assert_eq!(other.response.status(), StatusCode::BAD_REQUEST);
         assert_eq!(other.record.method, "OTHER", "{method:?}");
@@ -766,22 +724,22 @@ fn a_request_that_cannot_be_read_is_a_bad_request() {
 }
 
 #[test]
-fn a_method_other_than_get_and_head_is_refused_before_anything_is_read() {
+fn a_method_other_than_get_head_and_post_is_refused_before_anything_is_read() {
     let mut store = store();
     // Even the directory is not consulted.
     store.set_unavailable(true);
     for request in [
-        Request::post("http://localhost:8787/t/alpha/accounts"),
         Request::put("http://localhost:8787/"),
         Request::delete("http://localhost:8787/t/alpha/accounts"),
         Request::patch("http://localhost:8787/nothing"),
         Request::options("http://localhost:8787/"),
     ] {
-        let handled = serve_with(&store, &config(MANAGER), request);
+        let handled = serve_with(&store, &config(MANAGER), signed_in(request));
         assert_eq!(handled.response.status(), StatusCode::METHOD_NOT_ALLOWED);
-        assert_eq!(header(&handled, "allow"), Some("GET, HEAD"));
-        assert_eq!(texts(&handled, "h1"), ["Method not allowed"]);
+        assert_eq!(header(&handled, "allow"), Some("GET, HEAD, POST"));
+        assert!(texts(&handled, "header .who").is_empty());
         assert_eq!(handled.record.method, "OTHER");
+        assert_eq!(handled.record.route, "unmatched");
         assert_eq!(handled.record.outcome, "method_not_allowed");
     }
 }
@@ -904,7 +862,7 @@ fn every_answer_carries_the_security_headers() {
         serve_with(
             &store,
             &config(MANAGER),
-            holding_the_key(Request::get("http://bevaring.example/")),
+            holding_a_session(Request::get("http://bevaring.example/")),
         ),
         serve_with(
             &store,
@@ -916,10 +874,21 @@ fn every_answer_carries_the_security_headers() {
             &config(MANAGER),
             Request::get(format!("http://localhost:8787/auth/development?key={KEY}")),
         ),
+        serve_body(
+            &store,
+            &config(MANAGER),
+            form_post("http://localhost:8787/auth/development"),
+            format!("key={KEY}").as_bytes(),
+        ),
         serve_with(
             &store,
             &config(MANAGER),
-            Request::post("http://localhost:8787/"),
+            signed_in(form_post("http://localhost:8787/")),
+        ),
+        serve_with(
+            &store,
+            &config(MANAGER),
+            Request::put("http://localhost:8787/"),
         ),
         malformed(unreadable("GET"), "ref-2", Environment::Local),
         misconfigured(
@@ -956,7 +925,7 @@ fn every_answer_carries_the_security_headers() {
     assert_eq!(
         statuses,
         [
-            200, 200, 200, 404, 404, 403, 403, 403, 303, 405, 400, 500, 500
+            200, 200, 200, 404, 404, 403, 403, 403, 200, 303, 405, 405, 400, 500, 500
         ]
     );
 }
@@ -1017,6 +986,7 @@ fn every_link_of_every_page_leads_to_a_page() {
         ),
         malformed(unreadable("GET"), "ref-5", Environment::Local),
     ];
+    let offer = format!("/auth/development?key={KEY}&lang=");
     let anchor = Selector::parse("a[href]").unwrap();
     let mut followed = 0;
     for page in &pages {
@@ -1024,6 +994,12 @@ fn every_link_of_every_page_leads_to_a_page() {
         for link in html.select(&anchor) {
             let href = link.value().attr("href").unwrap();
             if href == "#main" {
+                continue;
+            }
+            // The page that offers to sign in keeps the key in its language
+            // links, and no other link of any page holds it.
+            if let Some(tag) = href.strip_prefix(&offer) {
+                assert!(tag == "en" || tag == "ja", "{href}");
                 continue;
             }
             let (path, query) = href.split_once('?').unwrap_or((href, ""));
@@ -1042,7 +1018,7 @@ fn every_link_of_every_page_leads_to_a_page() {
 }
 
 #[test]
-fn the_log_entry_holds_no_value_of_the_request() {
+fn the_log_entry_of_a_page_holds_no_value_of_the_request() {
     let handled = get(MANAGER, &format!("{}?lang=ja", account_path("alpha", KITA)));
     let line = handled.record.to_string();
     assert!(

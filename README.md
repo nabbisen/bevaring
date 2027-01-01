@@ -67,9 +67,9 @@ python3 -B tools/dev.py demo     # build, create the local database, load the da
 ```
 
 When the server is ready, it prints a sign-in link. Open it in your
-browser: you are signed in as a fictional team manager. The link carries
-a key that is made for that one run, so that nothing else in your browser
-can read the demonstration. `python3 -B tools/dev.py serve --as csm`
+browser and press "Sign in": you are signed in as a fictional team manager.
+The link carries a key that is made for that one run, so that nothing else
+in your browser can read the demonstration. `python3 -B tools/dev.py serve --as csm`
 shows the same data as a colleague who sees only their own accounts. The
 [quick start](./docs/src/guide/quick-start.md) walks through it.
 

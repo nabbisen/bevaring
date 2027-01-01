@@ -15,7 +15,8 @@ sign-in, the language choice and the response headers.
 It uses its own databases under `target/e2e/` and its own ports, so it never
 touches a developer's local data or a server that is already running. It
 starts one server per demonstration user, each with a sign-in key of its
-own, signs in the way a browser does, and stops each server it started.
+own, signs in the way a browser does (it opens the link, reads the form of
+the page, sends it and keeps the cookie), and stops each server it started.
 
 Three more servers show what cannot be shown with a working one: a Worker
 without development sign-in, a Worker whose configuration cannot be used,
@@ -56,6 +57,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from html.parser import HTMLParser
 from pathlib import Path
+from urllib.parse import urlencode
 
 import common
 import dev
@@ -152,6 +154,11 @@ SECURITY_HEADERS = {
 
 MISSING_ACCOUNT = demo.uid(demo.ACCOUNT, 0xFFF)
 
+# What a browser names the body of a form.
+FORM_CONTENT = "application/x-www-form-urlencoded"
+# A session token as a cookie writes it, and the cookies of sign-in.
+TOKEN_COOKIE = re.compile(r"bevaring_session(?:_\d+)?=([0-9a-f]{64})")
+
 # The notice of the environment as it is read, by the language of the page:
 # its title, what stands between the two sentences, and the sentence. The
 # words are written out, so that a wrong word in the catalogue is seen.
@@ -214,6 +221,38 @@ def notices_of(html: str) -> list[str]:
     parser = NoticesOf()
     parser.feed(html)
     return parser.notices
+
+
+class FormsOf(HTMLParser):
+    """The forms of a document: the attributes of each, and of each control in it."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.forms: list[tuple[dict[str, str], list[tuple[str, dict[str, str]]]]] = []
+        self.inside = False
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        held = {name: value or "" for name, value in attrs}
+        if tag == "form":
+            self.inside = True
+            self.forms.append((held, []))
+        elif self.inside and tag in ("input", "button", "select", "textarea"):
+            self.forms[-1][1].append((tag, held))
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "form":
+            self.inside = False
+
+
+def forms_of(html: str) -> list[tuple[dict[str, str], list[tuple[str, dict[str, str]]]]]:
+    parser = FormsOf()
+    parser.feed(html)
+    return parser.forms
+
+
+def sent_by(form: tuple[dict[str, str], list[tuple[str, dict[str, str]]]]) -> bytes:
+    """The body a browser sends for a form of hidden fields."""
+    return urlencode([(held.get("name", ""), held.get("value", "")) for tag, held in form[1] if tag == "input"]).encode()
 
 
 def utc_text(unix_ms: int) -> str:
@@ -371,6 +410,8 @@ class Server:
         self.seen: dict[str, str | None] = {}
         # The cookie a browser holds after sign-in. None: not signed in.
         self.cookie: str | None = None
+        # Every session token this server has set in a cookie.
+        self.tokens: list[str] = []
         # How many answers were pages of the Worker: each leaves a record.
         self.pages = 0
         # How many of them had a body and so were read for the notice of
@@ -465,6 +506,7 @@ class Server:
         where every answer passes. `asked`: the method and the address. It
         is recorded without its query, which can hold the key.
         """
+        self.tokens.extend(TOKEN_COOKIE.findall(response.headers.get("set-cookie", "")))
         if "content-security-policy" in response.headers:
             self.pages += 1
             if response.body:
@@ -481,6 +523,7 @@ class Server:
         headers: dict[str, str] | None = None,
         *,
         signed_in: bool = True,
+        body: bytes | None = None,
     ) -> Response:
         """Sends a request the way the browser of this user would.
 
@@ -494,13 +537,39 @@ class Server:
             sent["Cookie"] = f"{self.cookie}; {others}" if others else self.cookie
         connection = http.client.HTTPConnection(dev.LOOPBACK, self.port, timeout=30)
         try:
-            connection.request(method, path, headers=sent)
+            connection.request(method, path, body=body, headers=sent)
             return self.counted(read_response(connection.getresponse()), f"{method} {path}")
         finally:
             connection.close()
 
     def get(self, path: str, headers: dict[str, str] | None = None, *, signed_in: bool = True) -> Response:
         return self.request("GET", path, headers, signed_in=signed_in)
+
+    def post(
+        self,
+        path: str,
+        body: bytes,
+        headers: dict[str, str | None] | None = None,
+        *,
+        signed_in: bool = True,
+    ) -> Response:
+        """Sends a form the way a browser does from a page of this server.
+
+        A header given as None is not sent.
+        """
+        sent = {
+            "Content-Type": FORM_CONTENT,
+            "Sec-Fetch-Site": "same-origin",
+            "Origin": f"http://{self.host}",
+            **(headers or {}),
+        }
+        kept = {name: value for name, value in sent.items() if value is not None}
+        return self.request("POST", path, kept, signed_in=signed_in, body=body)
+
+    @property
+    def key_form(self) -> bytes:
+        """The body of the form of sign-in."""
+        return urlencode({"key": self.key}).encode()
 
     def raw(self, request: bytes) -> Response:
         """Sends the bytes of a request as they are: what no client library would send."""
@@ -522,24 +591,40 @@ class Server:
         return dev.sign_in_link(self.port, self.key).removeprefix(f"http://{self.host}")
 
     def sign_in(self, report: Report) -> None:
-        """Opens the sign-in link and keeps the cookie, as a browser does."""
+        """Signs in as a browser does: opens the link, sends the form of the page, keeps the cookie."""
         # The link names the address the server listens on, and not a name
         # that also stands for an address where it does not listen.
         link = dev.sign_in_link(self.port, self.key)
         report.check(link.startswith(f"http://{self.host}/"), "sign-in: the link names the address the server listens on")
-        answer = self.get(self.sign_in_path)
+        offered = self.get(self.sign_in_path)
+        report.equal(offered.status, 200, "sign-in: the page of the link")
+        forms = forms_of(offered.body)
+        report.equal(
+            [(held.get("method"), held.get("action")) for held, _ in forms],
+            [("post", dev.SIGN_IN_PATH)],
+            "sign-in: one form, to the address of sign-in",
+        )
+        answer = self.post(dev.SIGN_IN_PATH, sent_by(forms[0]) if forms else b"")
         report.equal(answer.status, 303, "sign-in: status")
         report.equal(answer.headers.get("location"), "/", "sign-in: leads to the start page")
         cookie = answer.headers.get("set-cookie", "")
         # The cookie is named after the port, so that a browser can be
         # signed in to several local servers at once.
-        report.equal(cookie, f"{self.cookie_name}={self.key}; Path=/; SameSite=Lax; HttpOnly", "sign-in: the cookie")
+        report.check(
+            re.fullmatch(rf"{self.cookie_name}=[0-9a-f]{{64}}; Path=/; HttpOnly; SameSite=Lax", cookie) is not None,
+            f"sign-in: the cookie, got {cookie!r}",
+        )
         self.cookie = cookie.split(";")[0] or None
 
     @property
     def cookie_name(self) -> str:
-        """The name of the cookie of development sign-in on this server."""
-        return f"bevaring_dev_key_{self.port}"
+        """The name of the cookie of a session on this server."""
+        return f"bevaring_session_{self.port}"
+
+    @property
+    def token(self) -> str:
+        """The session token the browser holds."""
+        return (self.cookie or "").partition("=")[2]
 
     def last_delivery(self, hours_before_seeding: int) -> str:
         """When a source last delivered, as the English pages write it."""
@@ -695,9 +780,9 @@ def check_same_refusal(report: Report, first: Response, second: Response, replac
 
 
 def check_sign_in(server: Server, report: Report) -> None:
-    """Development sign-in: nothing without the key, and the key in a cookie only."""
-    # A browser that never opened the sign-in link is nobody, whatever it
-    # asks for, and learns nothing: not even which addresses exist.
+    """Development sign-in: nothing without a session, and the key opens nothing by itself."""
+    # A browser that never signed in is nobody, whatever it asks for, and
+    # learns nothing: not even which addresses exist.
     refusals = []
     for path in ("/", accounts_path("sorano"), "/nothing", dev.SIGN_IN_PATH, f"{dev.SIGN_IN_PATH}?key={'0' * 43}"):
         refused = server.get(path, signed_in=False)
@@ -714,16 +799,23 @@ def check_sign_in(server: Server, report: Report) -> None:
     report.equal(refused.status, 403, "not signed in, in Japanese")
     report.equal(refused.headers.get("content-language"), "ja", "not signed in, in Japanese: language")
     name = server.cookie_name
+    # The key opens nothing by itself: not in a cookie of either name the
+    # version before held it in, and not in the cookie of a session.
+    for held in (f"bevaring_dev_key={server.key}", f"bevaring_dev_key_{server.port}={server.key}", f"bevaring_session={server.key}", f"{name}={server.key}"):
+        for path in ("/", accounts_path("sorano"), account_path("sorano", demo.KITA), "/nothing"):
+            refused = server.get(path, {"Cookie": held}, signed_in=False)
+            report.equal(refused.status, 403, f"the key in the cookie {held.split('=')[0]}: {path}")
+    # Nor does what is no session's token, in the cookie of this port, or
+    # this session's token in the cookie of another local server.
     for cookie in (
         f"{name}=",
-        f"{name}=" + "0" * 43,
-        f"{name}={server.key[:-1]}",
-        f"other={server.key}",
-        # The key in the cookie of another local server is not this one's.
-        f"bevaring_dev_key={server.key}",
-        f"bevaring_dev_key_{server.port + 1}={server.key}",
+        f"{name}=" + "0" * 64,
+        f"{name}={server.token[:-1]}",
+        f"other={server.token}",
+        f"bevaring_session={server.token}",
+        f"bevaring_session_{server.port + 1}={server.token}",
     ):
-        report.equal(server.get("/", {"Cookie": cookie}, signed_in=False).status, 403, f"a cookie without the key: {cookie.split('=')[0]}")
+        report.equal(server.get("/", {"Cookie": cookie}, signed_in=False).status, 403, f"a cookie without a session: {cookie.split('=')[0]}")
     # The key in the address of a page is not a sign-in.
     report.equal(server.get(f"/?key={server.key}", signed_in=False).status, 403, "the key in the address of a page")
 
@@ -741,32 +833,31 @@ def check_sign_in(server: Server, report: Report) -> None:
         report.lacks(spoofed.text, "Mika", "a chosen address without the key")
         report.lacks(spoofed.text, "Sorano", "a chosen address without the key")
 
-    # Opening the link signs the browser in.
+    # Opening the link offers to sign in, and signs nobody in.
     link = server.sign_in_path
     opened = server.get(link, signed_in=False)
-    check_page_headers(report, opened, "sign-in")
-    report.contains(opened.text, "Signed in", "sign-in: the page says so")
-    report.contains(opened.body, '<a href="/">', "sign-in: the page shows the way on")
-    report.lacks(opened.body, server.key, "sign-in: the page does not repeat the key")
-    report.equal(server.request("POST", link, signed_in=False).status, 405, "sign-in: POST")
+    check_page_headers(report, opened, "the page of the link")
+    report.contains(opened.text, "Sign in to this demonstration", "the page of the link: its heading")
+    report.contains(opened.text, "You will be signed in as Mika Sato.", "the page of the link: the person")
+    report.check("set-cookie" not in opened.headers, "the page of the link: no cookie")
     report.equal(server.get(link, {"Host": "bevaring.example"}, signed_in=False).status, 403, "sign-in: another host")
     report.equal(server.get("/", signed_in=True).status, 200, "signed in: start page")
     # A browser sends the cookies of every local server to each of them.
-    among_others = {"Cookie": f"bevaring_dev_key=other; bevaring_dev_key_{server.port + 1}=other"}
+    among_others = {"Cookie": f"bevaring_session=other; bevaring_session_{server.port + 1}=other"}
     report.equal(server.get("/", among_others, signed_in=True).status, 200, "signed in: next to the cookies of other servers")
 
     # The runtime hands the Worker one `Cookie` field. A browser sends one;
     # a client that sends its cookies in two fields is not signed in,
     # because the runtime joins them into what is no list of cookies.
-    ours = b"Cookie: %s=%s" % (name.encode(), server.key.encode())
+    ours = b"Cookie: %s=%s" % (name.encode(), server.token.encode())
     wrong = b"%s=wrong" % name.encode()
     for what, fields, status in (
         ("one field, among others", [b"Cookie: a=1; " + ours.removeprefix(b"Cookie: ") + b"; b=2"], 200),
         ("two fields, ours second", [b"Cookie: a=1", ours], 403),
         ("two fields, ours first", [ours, b"Cookie: a=1"], 403),
         # Of two cookies of one name, the first counts.
-        ("the right key, then a wrong one", [ours + b"; " + wrong], 200),
-        ("a wrong key, then the right one", [b"Cookie: " + wrong + b"; " + ours.removeprefix(b"Cookie: ")], 403),
+        ("the token, then what is none", [ours + b"; " + wrong], 200),
+        ("what is no token, then the token", [b"Cookie: " + wrong + b"; " + ours.removeprefix(b"Cookie: ")], 403),
     ):
         request = b"GET / HTTP/1.1\r\nHost: %s\r\n%s\r\nConnection: close\r\n\r\n" % (server.host.encode(), b"\r\n".join(fields))
         report.equal(server.raw(request).status, status, f"cookies: {what}")
@@ -876,7 +967,7 @@ def check_runtime(server: Server, report: Report) -> None:
     assert server.server is not None
     root = server.server.process.pid
     listeners = check_listeners(root, server.port, report, "runtime")
-    check_environments(process_family(root), report, "runtime", [server.key])
+    check_environments(process_family(root), report, "runtime", [server.key, *server.tokens])
     # The server serves what was built when it started.
     report.equal(watches_of(process_family(root)), 0, "runtime: the server watches no file")
     # The shell asked for a file with the runtime's whole configuration.
@@ -893,10 +984,10 @@ def check_runtime(server: Server, report: Report) -> None:
         for path in ("/json", "/json/version", "/json/list"):
             answer = first_line(address, port, f"GET {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n")
             report.check(answer is not None and " 200" not in answer, f"{where}: {path} lists nothing to debug, got {answer!r}")
-        # Whatever a listener leads to, it serves no page without the key.
+        # Whatever a listener leads to, it serves no page without a session.
         for path in ("/", accounts_path("sorano")):
             answer = first_line(address, port, f"GET {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n")
-            report.check(answer is not None and answer.startswith("HTTP/1.1 403"), f"{where}: {path} is refused without the key, got {answer!r}")
+            report.check(answer is not None and answer.startswith("HTTP/1.1 403"), f"{where}: {path} is refused without a session, got {answer!r}")
     # The runtime can lead a request on the port of the application to a
     # service of its own that the client names. None is a debugger.
     for service in ("InspectorProxyWorker", "core:inspector-proxy"):
@@ -945,7 +1036,7 @@ def check_runtime(server: Server, report: Report) -> None:
             what = f"runtime: {path} {sorted(headers)}, {'signed in' if signed_in else 'not signed in'}"
             report.equal(answer.status, status, f"{what}: the runtime's own answer")
             report.check("content-security-policy" not in answer.headers, f"{what}: it is no page of the Worker")
-            for word in ("Sorano", "Mika", "Kita", "Signed in", server.key):
+            for word in ("Sorano", "Mika", "Kita", "Signed in", server.key, *server.tokens):
                 report.lacks(answer.body, word, what)
     report.equal(server.get("/").status, 200, "runtime: the next request is answered, again")
 
@@ -1029,21 +1120,25 @@ def as_manager(server: Server, report: Report) -> None:
     report.lacks(foreign.text, "Tsubame", "account of another tenant")
     report.equal(server.get(account_path("kumori", demo.TSUBAME)).status, 404, "account in an organization of others")
 
-    # Methods.
-    post = server.request("POST", accounts_path("sorano"))
+    # Methods. A page is read: a form that is sent to it is refused.
+    post = server.post(accounts_path("sorano"), b"")
     report.equal(post.status, 405, "POST")
     report.equal(post.headers.get("allow"), "GET, HEAD", "POST: Allow")
     check_page_headers(report, post, "POST")
+    # And a request that is no form is refused before that.
+    bare = server.request("POST", accounts_path("sorano"))
+    report.equal(bare.status, 415, "POST without a form")
+    check_page_headers(report, bare, "POST without a form")
     head = server.request("HEAD", accounts_path("sorano"))
     report.equal(head.status, 200, "HEAD")
     report.equal(head.body, "", "HEAD: no body")
     report.equal(head.headers.get("content-type"), "text/html; charset=utf-8", "HEAD: content type")
 
-    # Development sign-in also needs a loopback host, even with the key: a
-    # local server that is published under another name signs nobody in.
-    # The key is sent in the cookie of this port and in the cookie of a
+    # Development sign-in also needs a loopback host, even with a session:
+    # a local server that is published under another name signs nobody in.
+    # The token is sent in the cookie of this port and in the cookie of a
     # server without a port, so that only the host can be what refuses.
-    every_cookie = {"Cookie": f"bevaring_dev_key={server.key}; {server.cookie_name}={server.key}"}
+    every_cookie = {"Cookie": f"bevaring_session={server.token}; {server.cookie_name}={server.token}"}
     for host in ("bevaring.example", f"bevaring.example:{server.port}", "192.0.2.10", f"localhost.example:{server.port}"):
         outside = server.get(accounts_path("sorano"), {"Host": host, **every_cookie}, signed_in=False)
         report.equal(outside.status, 403, f"host {host}")
@@ -1212,24 +1307,32 @@ def as_manager_days_later(server: Server, report: Report) -> None:
 
 
 def as_inactive(server: Server, report: Report) -> None:
-    # The key is right, so the link is accepted. Who the user is, each page
-    # finds out anew: an inactive user is nobody, and the person is told why.
+    # The key is right, and the user it stands for is not active: the link
+    # says so and offers nothing, and a form with the key starts nothing.
+    offered = server.get(server.sign_in_path, signed_in=False)
+    report.equal(offered.status, 403, "the link: status")
+    check_page_headers(report, offered, "the link")
+    report.contains(offered.text, "The development user is not an active user in this database", "the link")
+    report.equal(forms_of(offered.body), [], "the link: no form")
+    report.check("set-cookie" not in offered.headers, "the link: no cookie")
+    sent = server.post(dev.SIGN_IN_PATH, server.key_form)
+    report.equal(sent.status, 403, "the form: status")
+    report.contains(sent.text, "The development user is not an active user in this database", "the form")
+    report.check("set-cookie" not in sent.headers, "the form: no cookie")
+    report.check("location" not in sent.headers, "the form: no redirect")
+    # Without a session they are nobody, as everybody is.
     for path in ("/", accounts_path("sorano"), "/nothing"):
         refused = server.get(path)
-        report.equal(refused.status, 403, f"{path}: an inactive user is nobody")
-        report.contains(refused.text, "Sign-in required", path)
-        report.contains(refused.text, "The development user is not an active user in this database", path)
+        report.equal(refused.status, 403, f"{path}: nobody")
+        report.contains(refused.text, "Open the sign-in link", path)
         report.lacks(refused.text, "Sorano", path)
         report.lacks(refused.text, "Taro", path)
-        # Only the holder of the key is told.
-        anonymous = server.get(path, signed_in=False)
-        report.equal(anonymous.status, 403, f"{path}: without the key")
-        report.lacks(anonymous.text, "not an active user", f"{path}: without the key")
+        report.lacks(refused.text, "not an active user", path)
 
 
 def as_nobody(server: Server, report: Report) -> None:
     """A Worker without development sign-in: nobody is signed in, whatever a request presents."""
-    held = {"Cookie": f"{server.cookie_name}={server.key}; bevaring_dev_key={server.key}"}
+    held = {"Cookie": f"{server.cookie_name}={'5' * 64}; bevaring_dev_key={server.key}"}
     refusals = []
     for path in ("/", accounts_path("sorano"), "/nothing", dev.SIGN_IN_PATH, server.sign_in_path):
         for headers in ({}, held):
@@ -1245,6 +1348,9 @@ def as_nobody(server: Server, report: Report) -> None:
             report.check("location" not in refused.headers, f"{what}: no redirect")
             refusals.append(refused.body)
     report.equal(len(set(refusals)), 1, "every address gets the same answer")
+    posted = server.post(dev.SIGN_IN_PATH, server.key_form, signed_in=False)
+    report.equal(posted.status, 403, "the form with a key")
+    report.check("set-cookie" not in posted.headers, "the form with a key: no cookie")
     # The shell that started this server holds a user and a key. A Worker
     # gets its variables from the file of the run and from nowhere else.
     for held in (
@@ -1265,7 +1371,7 @@ def as_misconfigured(server: Server, report: Report) -> None:
         ("GET /", server.get("/", signed_in=False)),
         ("GET / with the key", server.get("/", held, signed_in=False)),
         ("the sign-in link", server.get(f"{dev.SIGN_IN_PATH}?key={short_key}", signed_in=False)),
-        ("POST /", server.request("POST", "/", signed_in=False)),
+        ("POST /", server.post("/", b"", signed_in=False)),
         ("HEAD /", server.request("HEAD", "/", signed_in=False)),
         # Also a request that cannot be read: it is no bad request here.
         (
@@ -1313,8 +1419,9 @@ def misconfigured_records(server: Server, report: Report) -> None:
 
 def as_without_schema(server: Server, report: Report) -> None:
     """A database that cannot answer: the person gets a reference, and the log the reason."""
-    # Sign-in is the exchange of the key and asks the database nothing.
-    failed = server.get("/")
+    # A well-formed cookie, so that the database is asked whose it is.
+    held = {"Cookie": f"{server.cookie_name}={'5' * 64}"}
+    failed = server.get("/", held)
     report.equal(failed.status, 503, "start page")
     check_page_headers(report, failed, "start page")
     report.contains(failed.text, "Temporarily unavailable", "start page")
@@ -1322,17 +1429,35 @@ def as_without_schema(server: Server, report: Report) -> None:
     report.check(shown is not None, "start page: a reference is shown")
     server.seen["reference"] = shown.group(1) if shown else None
     server.seen["page"] = failed.text
-    # A person who is not signed in is refused before the database is asked.
-    report.equal(server.get("/", signed_in=False).status, 403, "not signed in")
+    # A person without a session is refused before the database is asked.
+    report.equal(server.get("/").status, 403, "not signed in")
+    # Neither the page of the link nor its form can be answered.
+    for what, answer in (("the link", server.get(server.sign_in_path)), ("the form", server.post(dev.SIGN_IN_PATH, server.key_form))):
+        report.equal(answer.status, 503, what)
+        report.contains(answer.text, "Temporarily unavailable", what)
+        report.contains(answer.text, "Reference: ", what)
+        report.check("set-cookie" not in answer.headers, f"{what}: no cookie")
 
 
 def failure_record(server: Server, report: Report) -> None:
     """The record of a failed request carries the reference of its page, and the reason."""
     records = [record for record in server.log_records() if record.get("status") == 503]
-    report.equal(len(records), 1, "log: one record of the failure")
+    # The page, the link, and the form: whether its change took place is
+    # not known.
+    report.equal(
+        [(record.get("method"), record.get("route"), record.get("outcome")) for record in records],
+        [
+            # The page fails while it is asked who is asking, before any
+            # route is known.
+            ("GET", "unmatched", "unavailable"),
+            ("GET", dev.SIGN_IN_PATH, "unavailable"),
+            ("POST", dev.SIGN_IN_PATH, "unconfirmed"),
+        ],
+        "log: the records of the failures",
+    )
+    if records:
+        report.equal(records[0].get("reference"), server.seen.get("reference"), "log: the reference of the page")
     for record in records:
-        report.equal(record.get("outcome"), "unavailable", "log: outcome")
-        report.equal(record.get("reference"), server.seen.get("reference"), "log: the reference of the page")
         detail = record.get("detail", "")
         report.check(len(detail) > 0, "log: the reason is recorded")
         # The page shows nothing of the reason.
@@ -1367,7 +1492,7 @@ def check_records(server: Server, report: Report, *, with_reason: bool = False) 
         first = records[0]
         report.equal((first.get("method"), first.get("route")), ("GET", "unmatched"), "log: the first record is the server asking itself")
         report.check(first.get("status") in (403, 500), f"log: the server asked as nobody, status {first.get('status')}")
-    private = ["sorano", "kumori", "Sorano", "Mika", "Kita", demo.KITA, demo.MIKA, "lang=", "localhost", dev.LOOPBACK, server.key]
+    private = ["sorano", "kumori", "Sorano", "Mika", "Kita", demo.KITA, demo.MIKA, "lang=", "localhost", dev.LOOPBACK, server.key, *server.tokens]
     fields = ["event", "reference", "method", "route", "status", "outcome", "duration_ms"]
     for record in records:
         expected = [*fields, "detail"] if with_reason and "detail" in record else fields
@@ -1376,15 +1501,18 @@ def check_records(server: Server, report: Report, *, with_reason: bool = False) 
             record.get("route") in ("/", "/t/{tenant}/accounts", "/t/{tenant}/accounts/{account}", dev.SIGN_IN_PATH, "unmatched"),
             f"log: route {record.get('route')!r} is a pattern",
         )
-        report.check(record.get("method") in ("GET", "HEAD", "OTHER"), f"log: method {record.get('method')!r} is one of three")
+        report.check(record.get("method") in ("GET", "HEAD", "POST", "OTHER"), f"log: method {record.get('method')!r} is one of four")
         line = json.dumps(record, ensure_ascii=False)
         for value in private:
             report.lacks(line, value, "log: a record holds no content of the request")
     # Nothing the server wrote holds the key: not the Worker's records, and
-    # not the runtime's own lines about the variables and the requests.
+    # not the runtime's own lines about the variables and the requests. Nor
+    # does it hold a session token.
     output = server.log_path.read_text(encoding="utf-8")
     for value in {server.key, SHELL_KEY, *server.variables.values()}:
         report.lacks(output, value, "log: no variable of the Worker is written anywhere")
+    for token in server.tokens:
+        report.lacks(output, token, "log: no session token is written anywhere")
     # The runtime's tool writes a line of its own for a request: the
     # method, the path and the status. A path holds the short name of an
     # organization and the identifier of an account. It holds no query,
@@ -1404,7 +1532,7 @@ def check_records(server: Server, report: Report, *, with_reason: bool = False) 
 def check_outcomes(server: Server, report: Report) -> None:
     """The scenario of the manager meets every ordinary outcome, and each is recorded."""
     outcomes = {record.get("outcome") for record in server.log_records()}
-    for outcome in ("ok", "not_found", "method_not_allowed", "unauthenticated", "signed_in", "bad_request"):
+    for outcome in ("ok", "not_found", "method_not_allowed", "unauthenticated", "signed_in", "unsupported_media_type", "bad_request"):
         report.check(outcome in outcomes, f"log: outcome {outcome} was recorded")
 
 
@@ -1589,13 +1717,22 @@ def check_tool(report: Report) -> None:
             # The server has read the file with the key, and the file is gone.
             report.equal(files_with(directory, key), [], "no file holds the key while the server runs")
             report.equal(sorted(entry.name for entry in directory.iterdir()), [], "the directory of the key is empty while the server runs")
-            # The link signs a browser in.
+            # The link offers to sign a browser in, and its form does.
             connection = http.client.HTTPConnection(dev.LOOPBACK, port, timeout=30)
             try:
                 connection.request("GET", link.removeprefix(origin), headers={"Host": f"{dev.LOOPBACK}:{port}"})
-                report.equal(connection.getresponse().status, 303, "the link is accepted")
+                offered = read_response(connection.getresponse())
+                report.equal(offered.status, 200, "the link is accepted")
+                forms = forms_of(offered.body)
+                report.equal(len(forms), 1, "the page of the link holds one form")
+                headers = {"Host": f"{dev.LOOPBACK}:{port}", "Content-Type": FORM_CONTENT, "Sec-Fetch-Site": "same-origin"}
+                connection.request("POST", dev.SIGN_IN_PATH, body=sent_by(forms[0]) if forms else b"", headers=headers)
+                answer = read_response(connection.getresponse())
+                report.equal(answer.status, 303, "the form of the link signs in")
             finally:
                 connection.close()
+            tokens = TOKEN_COOKIE.findall(answer.headers.get("set-cookie", ""))
+            report.equal(len(tokens), 1, "the form sets the cookie of a session")
 
             # SIGKILL: the tool gets no chance to stop anything. The server
             # notices that the tool is gone, and ends by itself.
@@ -1609,6 +1746,8 @@ def check_tool(report: Report) -> None:
             report.equal(tool.ended(40), -signal.SIGKILL if stop == signal.SIGKILL else 0, "the exit status of the tool")
             check_stopped(tool, report)
             report.equal(tool.text.count(key), 1, "the key is printed once, in the link, in everything that was printed")
+            for token in tokens:
+                report.lacks(tool.text, token, "the session token is not printed")
             report.equal(files_with(directory, key), [], "no file holds the key after the stop")
         finally:
             tool.clear()
@@ -1683,7 +1822,7 @@ class Run:
     state: Path = STATE
     # What the Worker is given: the user and the key, unless said otherwise.
     variables: Callable[[str, str], dict[str, str]] = user_and_key
-    # Whether the sign-in link works on this server.
+    # Whether the run signs in before its checks.
     signs_in: bool = True
     # Whether the records of this server say why a request failed.
     with_reason: bool = False
@@ -1698,7 +1837,7 @@ RUNS = [
     Run("viewer", "viewer", as_viewer),
     Run("admin", "admin", as_admin),
     Run("other", "other", as_other),
-    Run("inactive", "inactive", as_inactive),
+    Run("inactive", "inactive", as_inactive, signs_in=False),
     Run("manager-days-later", "manager", as_manager_days_later, state=STATE_AGED),
     Run("no-sign-in", "manager", as_nobody, variables=lambda _user, _key: {}, signs_in=False),
     Run(
@@ -1711,7 +1850,7 @@ RUNS = [
         with_reason=True,
         afterwards=misconfigured_records,
     ),
-    Run("no-schema", "manager", as_without_schema, state=STATE_EMPTY, with_reason=True, afterwards=failure_record),
+    Run("no-schema", "manager", as_without_schema, state=STATE_EMPTY, signs_in=False, with_reason=True, afterwards=failure_record),
 ]
 
 

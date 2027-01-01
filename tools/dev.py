@@ -12,7 +12,8 @@ Usage:
 
 `serve` and `demo` accept `--as NAME` to choose the demonstration user that
 development sign-in signs in, and `--port N`. When the server is ready they
-print a link. Opening it signs the browser in, until the server stops.
+print a link. It opens a page with a button that signs the browser in, until
+the server stops.
 
 Everything here is local. No command of this tool reads or changes a hosted
 resource, and none needs a Cloudflare account.
@@ -224,7 +225,7 @@ def new_key() -> str:
 
 
 def sign_in_link(port: int, key: str) -> str:
-    """The address that signs a browser in.
+    """The address of the page that offers to sign a browser in.
 
     It names the address the server listens on. The name `localhost` also
     stands for another address of the machine, where this server does not

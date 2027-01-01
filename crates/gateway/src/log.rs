@@ -15,7 +15,7 @@ pub struct Record {
     /// The correlation identifier of the request. An error page shows the
     /// same value as its reference.
     pub reference: String,
-    /// The method, when it is one the pages accept; otherwise `OTHER`.
+    /// The method, when it is one the server answers; otherwise `OTHER`.
     pub method: &'static str,
     /// The shape of the route, or `unmatched`.
     pub route: &'static str,

@@ -26,6 +26,8 @@ thiserror.workspace = true
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 bevaring-platform-cloudflare.workspace = true
 bytes.workspace = true
+# The random source of the session token, which in the runtime is Web Crypto.
+getrandom = { workspace = true, features = ["wasm_js"] }
 http-body-util.workspace = true
 # Correlation identifiers are generated in the runtime, which needs the
 # time-ordered version and the JavaScript sources of time and randomness.

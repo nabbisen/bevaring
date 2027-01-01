@@ -1,6 +1,7 @@
 use http::Method;
 
 use super::*;
+use crate::request::StatedLength;
 
 fn request<'a>(
     query: Option<&str>,
@@ -16,7 +17,10 @@ fn request<'a>(
         locale_cookie: cookie,
         accept_language,
         sign_in_key: None,
-        session_key: None,
+        session: None,
+        cross_site: false,
+        form_content: false,
+        stated_length: StatedLength::Unsaid,
     }
 }
 

@@ -22,8 +22,11 @@ pub const CONTENT_SECURITY_POLICY: &str = "default-src 'none'; style-src 'self';
 const PERMISSIONS_POLICY: &str = "accelerometer=(), camera=(), geolocation=(), gyroscope=(), \
      magnetometer=(), microphone=(), payment=(), usb=()";
 
-/// The methods the pages accept.
-pub const ALLOWED_METHODS: &str = "GET, HEAD";
+/// The methods the server answers.
+pub const SERVER_METHODS: &str = "GET, HEAD, POST";
+
+/// The methods a page accepts.
+pub const PAGE_METHODS: &str = "GET, HEAD";
 
 /// The headers that are the same on every response.
 fn fixed_headers() -> [(HeaderName, &'static str); 11] {
@@ -66,7 +69,10 @@ pub struct Reply {
     pub head_only: bool,
     /// Where a redirect leads: an address of this site.
     pub location: Option<String>,
-    /// The `Set-Cookie` value that signs the browser in. It holds the key.
+    /// The methods that are accepted where this one was not, for a 405.
+    pub allow: Option<&'static str>,
+    /// The `Set-Cookie` value that signs the browser in. It holds a session
+    /// token.
     pub sign_in_cookie: Option<Secret<String>>,
 }
 
@@ -93,11 +99,11 @@ pub fn build(reply: Reply, environment: Option<Environment>) -> Response<String>
         header::CONTENT_LANGUAGE,
         HeaderValue::from_static(reply.locale.locale.tag()),
     );
-    if reply.status == StatusCode::METHOD_NOT_ALLOWED {
-        headers.insert(header::ALLOW, HeaderValue::from_static(ALLOWED_METHODS));
+    if let Some(allow) = reply.allow {
+        headers.insert(header::ALLOW, HeaderValue::from_static(allow));
     }
     // The values below are built from typed addresses, language tags, a
-    // validated key and fixed text, so each is always a valid header value.
+    // token and fixed text, so each is always a valid header value.
     if let Some(location) = reply.location.as_deref()
         && let Ok(value) = HeaderValue::from_str(location)
     {
@@ -119,8 +125,8 @@ pub fn build(reply: Reply, environment: Option<Environment>) -> Response<String>
     if let Some(cookie) = reply.sign_in_cookie.as_ref()
         && let Ok(mut value) = HeaderValue::from_str(cookie.expose())
     {
-        // The cookie holds a key. A log or an error message that prints
-        // the headers of a response must not show it.
+        // The cookie holds a session token. A log or an error message that
+        // prints the headers of a response must not show it.
         value.set_sensitive(true);
         headers.append(header::SET_COOKIE, value);
     }

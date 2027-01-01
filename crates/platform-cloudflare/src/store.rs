@@ -4,7 +4,7 @@
 //! runs it through a [`Database`], and converts the rows; a change it hands
 //! to a [`ChangeDatabase`] and reads the outcome. It contains no SQL and
 //! makes no decision. A database is the part that differs between D1 in the
-//! Workers runtime and SQLite in the tests. D1 runs no change yet.
+//! Workers runtime and SQLite in the tests.
 
 use core::future::Future;
 
@@ -55,10 +55,9 @@ pub trait ChangeDatabase {
 /// statement is enough to find the mismatch: the tests of the catalogue
 /// read every statement into its row type.
 #[must_use]
-pub fn row_mismatch(query: &Query) -> PortError {
+pub fn row_mismatch(name: &str) -> PortError {
     PortError::InvalidRecord(format!(
-        "{}: a row does not match the row type of the statement",
-        query.name()
+        "{name}: a row does not match the row type of the statement"
     ))
 }
 

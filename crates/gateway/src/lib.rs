@@ -1,28 +1,44 @@
 //! The Bevaring Worker.
 //!
-//! This crate is where a request becomes a response. [`handler::handle`]
-//! is the whole pipeline, in one fixed order:
+//! This crate is where a request becomes a response. The pipeline of
+//! [`handler`] has one fixed order, in two steps.
 //!
-//! 1. choose the language;
-//! 2. refuse a method the pages do not accept;
-//! 3. authenticate: find out who is asking, or refuse. The one address
+//! [`handler::admit`] decides from the head of a request alone, so that
+//! nothing of a body is read before:
+//!
+//! 1. refuse a method the server does not answer;
+//! 2. for a `POST`, refuse one that a browser says comes from another origin;
+//! 3. for a `POST`, refuse a body that is not named as a form, or whose
+//!    stated length is over the limit.
+//!
+//! [`handler::handle`] answers a `GET` or a `HEAD`, and
+//! [`handler::handle_post`] a `POST` with its body:
+//!
+//! 3. (continued, for a `POST`) refuse a body over the limit by count, or
+//!    one that is no form;
+//! 4. authenticate: find out who is asking, or refuse. The one address
 //!    that is answered before anybody is signed in is the address of
 //!    sign-in itself, and only to a request that presents the key;
-//! 4. route: parse the path into a typed [`route::Route`], or refuse;
-//! 5. authorize: turn the tenant in the path into a `TenantScope`, which
+//! 5. route: parse the path into a typed [`route::Route`], or refuse;
+//! 6. refuse a method the address does not accept;
+//! 7. authorize: turn the tenant in the path into a `TenantScope`, which
 //!    only a member of the tenant gets;
-//! 6. run the use case and render the page;
-//! 7. add the security headers that every response carries.
+//! 8. for a `POST`, read the fields of the form;
+//! 9. run the use case and render the page, or apply the change.
+//!
+//! Every response carries the security headers.
 //!
 //! Every request gets its answer from this pipeline, also one that cannot
 //! be answered with a page: [`handler::misconfigured`] answers every
-//! request of a Worker whose configuration is not usable, and
-//! [`handler::malformed`] answers a request that could not be read. Both
-//! go through step 7.
+//! request of a Worker whose configuration is not usable,
+//! [`handler::malformed`] answers a request that could not be read,
+//! [`handler::unreadable_body`] one whose body could not be, and
+//! [`handler::random_source_failed`] one for which no token could be made.
 //!
 //! The pipeline is plain Rust and is tested without the Workers runtime.
 //! The `entry` module, which exists only in a build for that runtime, reads
-//! the configuration, binds the database, and calls the pipeline.
+//! the configuration, binds the database, reads the body of a `POST` with
+//! its count, and calls the pipeline.
 
 pub mod auth;
 pub mod config;

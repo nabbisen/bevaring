@@ -2,18 +2,28 @@ use http::Request;
 
 use super::*;
 
+/// A token as a cookie writes it: every byte is `byte`.
+fn written(byte: u8) -> String {
+    format!("{byte:02x}").repeat(SessionToken::BYTES)
+}
+
+fn token(byte: u8) -> SessionToken {
+    SessionToken::from_bytes([byte; SessionToken::BYTES])
+}
+
 fn parts(request: http::request::Builder) -> Parts {
     request.body(()).unwrap().into_parts().0
 }
 
 #[test]
 fn the_head_of_a_request_is_read() {
+    let cookies = format!(
+        "a=b; bevaring_locale=en; bevaring_session_8787={}; c=d",
+        written(0x0a)
+    );
     let parts = parts(
         Request::get("http://localhost:8787/t/acme/accounts?x=1&lang=ja&key=one&lang=en&key=two")
-            .header(
-                "cookie",
-                "a=b; bevaring_locale=en; bevaring_dev_key_8787=held; c=d",
-            )
+            .header("cookie", cookies)
             .header("accept-language", "ja,en;q=0.5"),
     );
     let request = PageRequest::from_parts(&parts);
@@ -26,7 +36,10 @@ fn the_head_of_a_request_is_read() {
     assert_eq!(request.locale_cookie, Some("en"));
     assert_eq!(request.accept_language, Some("ja,en;q=0.5"));
     assert_eq!(request.sign_in_key, Some(Secret::new("one".to_owned())));
-    assert_eq!(request.session_key, Some(Secret::new("held")));
+    assert_eq!(request.session, Some(token(0x0a)));
+    assert!(!request.cross_site);
+    assert!(!request.form_content);
+    assert_eq!(request.stated_length, StatedLength::Unsaid);
 }
 
 #[test]
@@ -41,7 +54,127 @@ fn a_request_without_these_parts_has_none() {
     assert_eq!(request.locale_cookie, None);
     assert_eq!(request.accept_language, None);
     assert_eq!(request.sign_in_key, None);
-    assert_eq!(request.session_key, None);
+    assert_eq!(request.session, None);
+    assert!(!request.cross_site);
+    assert!(!request.form_content);
+    assert_eq!(request.stated_length, StatedLength::Unsaid);
+}
+
+/// The head of a `POST` with these header fields.
+fn head_of_post(fields: &[(&str, &[u8])]) -> Parts {
+    let mut parts = parts(Request::post("/"));
+    for (name, value) in fields {
+        parts.headers.append(
+            http::HeaderName::from_bytes(name.as_bytes()).unwrap(),
+            http::HeaderValue::from_bytes(value).unwrap(),
+        );
+    }
+    parts
+}
+
+#[test]
+fn a_request_is_from_another_origin_unless_it_says_nothing_or_same_origin() {
+    for (values, cross_site) in [
+        (&[][..], false),
+        (&["same-origin"], false),
+        (&["same-site"], true),
+        (&["cross-site"], true),
+        (&["none"], true),
+        (&[""], true),
+        (&["Same-Origin"], true),
+        (&["same-origin, same-origin"], true),
+        (&["same-originx"], true),
+        (&["same-origin", "same-origin"], true),
+        (&["same-origin", "cross-site"], true),
+    ] {
+        let fields: Vec<(&str, &[u8])> = values
+            .iter()
+            .map(|value| ("sec-fetch-site", value.as_bytes()))
+            .collect();
+        let parts = head_of_post(&fields);
+        assert_eq!(
+            PageRequest::from_parts(&parts).cross_site,
+            cross_site,
+            "{values:?}"
+        );
+    }
+    let parts = head_of_post(&[("sec-fetch-site", b"\xff")]);
+    assert!(PageRequest::from_parts(&parts).cross_site);
+}
+
+#[test]
+fn the_body_of_a_form_is_named_by_one_content_type() {
+    for (values, form) in [
+        (&["application/x-www-form-urlencoded"][..], true),
+        (&["APPLICATION/X-WWW-Form-Urlencoded"], true),
+        (&["application/x-www-form-urlencoded;charset=UTF-8"], true),
+        (&["application/x-www-form-urlencoded ; charset=utf-8"], true),
+        (&["application/x-www-form-urlencoded;"], true),
+        (&["application/x-www-form-urlencoded; boundary=a;b"], true),
+        (&[][..], false),
+        (&[""], false),
+        (&["text/plain"], false),
+        (&["multipart/form-data"], false),
+        (&["application/json"], false),
+        (&["application/x-www-form-urlencodedx"], false),
+        (&["xapplication/x-www-form-urlencoded"], false),
+        (&["application/x-www-form-urlencoded, text/plain"], false),
+        (&["text/plain; application/x-www-form-urlencoded"], false),
+        (&["application/x-www-form-urlencoded\t;a=b"], false),
+        (
+            &[
+                "application/x-www-form-urlencoded",
+                "application/x-www-form-urlencoded",
+            ],
+            false,
+        ),
+    ] {
+        let fields: Vec<(&str, &[u8])> = values
+            .iter()
+            .map(|value| ("content-type", value.as_bytes()))
+            .collect();
+        let parts = head_of_post(&fields);
+        assert_eq!(
+            PageRequest::from_parts(&parts).form_content,
+            form,
+            "{values:?}"
+        );
+    }
+}
+
+#[test]
+fn a_stated_length_is_digits_and_zeros_in_front_count_for_nothing() {
+    use StatedLength::{NotANumber, Number, Unsaid};
+    for (values, length) in [
+        (&[][..], Unsaid),
+        (&["0"], Number(0)),
+        (&["16384"], Number(16_384)),
+        (&["16385"], Number(16_385)),
+        (&["000016384"], Number(16_384)),
+        (&["99999999999999999999999999"], Number(u64::MAX)),
+        (&["18446744073709551615"], Number(u64::MAX)),
+        (&[""], NotANumber),
+        (&["x"], NotANumber),
+        (&["1x"], NotANumber),
+        (&["-1"], NotANumber),
+        (&["+1"], NotANumber),
+        (&["1.0"], NotANumber),
+        (&["0x10"], NotANumber),
+        (&["1 2"], NotANumber),
+        (&["5, 5"], NotANumber),
+        (&["5", "5"], NotANumber),
+    ] {
+        let fields: Vec<(&str, &[u8])> = values
+            .iter()
+            .map(|value| ("content-length", value.as_bytes()))
+            .collect();
+        let parts = head_of_post(&fields);
+        assert_eq!(
+            PageRequest::from_parts(&parts).stated_length,
+            length,
+            "{values:?}"
+        );
+    }
 }
 
 #[test]
@@ -64,59 +197,72 @@ fn the_host_comes_from_the_address_and_then_from_the_header() {
 }
 
 #[test]
-fn what_a_request_presents_as_the_key_is_never_printed() {
+fn what_a_request_presents_as_the_key_or_as_a_token_is_never_printed() {
     let parts = parts(
         Request::get("http://localhost:8787/auth/development?key=key-in-the-address")
-            .header("cookie", "bevaring_dev_key_8787=key-in-the-cookie"),
+            .header("cookie", format!("bevaring_session_8787={}", written(0xab))),
     );
     let request = PageRequest::from_parts(&parts);
     assert_eq!(
         request.sign_in_key.as_ref().map(Secret::expose),
         Some("key-in-the-address")
     );
-    assert_eq!(
-        request.session_key.as_ref().map(Secret::expose),
-        Some("key-in-the-cookie")
-    );
+    assert_eq!(request.session, Some(token(0xab)));
     let printed = format!("{request:?}");
     assert!(
         printed.contains("sign_in_key: Some(Secret(..))"),
         "{printed}"
     );
     assert!(
-        printed.contains("session_key: Some(Secret(..))"),
+        printed.contains("session: Some(SessionToken(..))"),
         "{printed}"
     );
     assert!(!printed.contains("key-in-the"), "{printed}");
+    // Neither as the cookie writes it nor as bytes.
+    assert!(!printed.contains("abab"), "{printed}");
+    assert!(!printed.contains("171, 171"), "{printed}");
 }
 
 #[test]
-fn the_key_is_read_from_the_cookie_of_the_port_the_request_names() {
+fn the_token_is_read_from_the_cookie_of_the_port_the_request_names() {
     // A browser sends the cookies of every local server to each of them.
-    let cookies =
-        "bevaring_dev_key=plain; bevaring_dev_key_8787=first; bevaring_dev_key_8788=second";
-    for (uri, key) in [
-        ("http://localhost:8787/", Some("first")),
-        ("http://localhost:8788/", Some("second")),
-        ("http://localhost/", Some("plain")),
+    let cookies = format!(
+        "bevaring_session={}; bevaring_session_8787={}; bevaring_session_8788={}",
+        written(1),
+        written(2),
+        written(3)
+    );
+    for (uri, held) in [
+        ("http://localhost:8787/", Some(2)),
+        ("http://localhost:8788/", Some(3)),
+        ("http://localhost/", Some(1)),
         ("http://localhost:8789/", None),
     ] {
-        let parts = parts(Request::get(uri).header("cookie", cookies));
+        let parts = parts(Request::get(uri).header("cookie", cookies.as_str()));
         assert_eq!(
-            PageRequest::from_parts(&parts).session_key,
-            key.map(Secret::new),
+            PageRequest::from_parts(&parts).session,
+            held.map(token),
             "{uri}"
         );
     }
     let by_header = parts(
         Request::get("/")
             .header("host", "localhost:8788")
-            .header("cookie", cookies),
+            .header("cookie", cookies.as_str()),
     );
-    assert_eq!(
-        PageRequest::from_parts(&by_header).session_key,
-        Some(Secret::new("second"))
-    );
+    assert_eq!(PageRequest::from_parts(&by_header).session, Some(token(3)));
+}
+
+#[test]
+fn a_cookie_that_holds_no_token_is_nobodys_whatever_comes_after_it() {
+    let parts = parts(Request::get("http://localhost:8787/").header(
+        "cookie",
+        format!(
+            "bevaring_session_8787=held; bevaring_session_8787={}",
+            written(1)
+        ),
+    ));
+    assert_eq!(PageRequest::from_parts(&parts).session, None);
 }
 
 #[test]
@@ -232,12 +378,18 @@ fn a_cookie_is_found_next_to_one_that_is_not_text() {
     let mut parts = parts(Request::get("/"));
     parts.headers.insert(
         COOKIE,
-        http::HeaderValue::from_bytes(b"other=\xff\xfe; bevaring_locale=ja; bevaring_dev_key=held")
-            .unwrap(),
+        http::HeaderValue::from_bytes(
+            &[
+                b"other=\xff\xfe; bevaring_locale=ja; bevaring_session=".as_slice(),
+                written(1).as_bytes(),
+            ]
+            .concat(),
+        )
+        .unwrap(),
     );
     let request = PageRequest::from_parts(&parts);
     assert_eq!(request.locale_cookie, Some("ja"));
-    assert_eq!(request.session_key, Some(Secret::new("held")));
+    assert_eq!(request.session, Some(token(1)));
     // A value that is itself no text is no value.
     assert_eq!(cookie_value(b"bevaring_locale=\xff", LOCALE_COOKIE), None);
 }
