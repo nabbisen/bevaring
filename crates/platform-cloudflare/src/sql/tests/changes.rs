@@ -869,7 +869,11 @@ fn what_names_something_wrongly_is_refused_for_names() {
         change("INSERT INTO session (session_id, user_id) SELECT ?5 WHERE G3"),
         // Not in the handoff's list: an alias that is a table or a key word,
         // and a key of an update that is no column.
-        e(Swap("FROM session AS s", "FROM session AS app_user")),
+        e(Text(
+            real_texts(Of::End)[E]
+                .replace("s.", "app_user.")
+                .replace("AS s ", "AS app_user "),
+        )),
         (
             Names,
             Of::Start,
@@ -883,6 +887,40 @@ fn what_names_something_wrongly_is_refused_for_names() {
             )],
         ),
         c(Swap("WHERE token_digest", "WHERE token")),
+        // Nor these. In each, one thing is wrong, and nothing else of the
+        // reader would refuse it.
+        e(Swap("s.user_id", "json_object('a', ?1)")),
+        e(Swap("'signed_out')", "'signed_out'), ?4")),
+        e(Swap("actor_user_id", "target_id")),
+        (
+            Names,
+            Of::End,
+            vec![
+                (
+                    E,
+                    Text(
+                        "INSERT INTO directory_audit_event (event_id, occurred_at, event_type, \
+                         actor_user_id, target_id, request_reference, detail) \
+                         SELECT ?3, ?2, 'session.ended', s.actor_user_id, s.target_id, ?4, \
+                         json_object('reason', 'signed_out') \
+                         FROM directory_audit_event AS s WHERE s.event_id = ?1"
+                            .to_owned(),
+                    ),
+                ),
+                (
+                    C,
+                    Text(format!(
+                        "INSERT INTO session (session_id) SELECT ?5 WHERE {G3}"
+                    )),
+                ),
+            ],
+        ),
+        one(
+            Names,
+            Of::Start,
+            E2,
+            Swap("FROM directory_audit_event WHERE", "FROM session WHERE"),
+        ),
     ];
     refused(Names, &examples);
 }
@@ -957,6 +995,53 @@ fn what_does_not_tie_a_step_to_its_event_is_refused_for_batch() {
         start(C1, Swap("event_id = ?3", "event_id = ?9")),
         start(C2, Swap("token_digest = ?10", "token_digest = ?6")),
         start(E1, Swap("u.user_id = ?1", "u.user_id = ?5")),
+        // Not in the handoff's list. A first event that is not that of `?3`,
+        // although the whole step agrees on its identifier: the outcome asks
+        // for `?3`, and an applied change would be reported as none.
+        (
+            Batch,
+            Of::End,
+            vec![
+                (END_NEW, Swap("e.event_id = ?3", "e.event_id = ?9")),
+                (E, Swap("SELECT ?3,", "SELECT ?9,")),
+                (C, Swap("event_id = ?3", "event_id = ?9")),
+            ],
+        ),
+        // Two events of one identifier, in a step that agrees with itself.
+        (
+            Batch,
+            Of::Start,
+            vec![
+                (START_NEW2, Swap("?9", "?3")),
+                (E2, Swap("SELECT ?9,", "SELECT ?3,")),
+                (C2, Swap("event_id = ?9", "event_id = ?3")),
+            ],
+        ),
+        // A change of another table than the one its event was decided on.
+        (
+            Batch,
+            Of::End,
+            vec![
+                (
+                    E,
+                    Swap("s.user_id, s.session_id", "s.tenant_id, s.tenant_id"),
+                ),
+                (
+                    E,
+                    Swap(
+                        "session AS s WHERE s.token_digest = ?1 AND s.ended_at IS NULL \
+                         AND s.expires_at > ?2",
+                        "tenant_space AS s WHERE s.tenant_id = ?1",
+                    ),
+                ),
+                (
+                    C,
+                    Text(format!(
+                        "UPDATE tenant SET status = 'suspended' WHERE tenant_id = ?1 AND {G3}"
+                    )),
+                ),
+            ],
+        ),
     ];
     refused(Batch, &examples);
 }
