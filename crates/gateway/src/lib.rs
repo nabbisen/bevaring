@@ -26,6 +26,7 @@
 
 pub mod auth;
 pub mod config;
+pub mod form;
 pub mod handler;
 pub mod locale;
 pub mod log;
