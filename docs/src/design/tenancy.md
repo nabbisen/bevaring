@@ -91,7 +91,9 @@ a proof ([what is not proven yet](./testing.md#what-is-not-proven-yet)).
   tables joined by `JOIN … ON`, a `WHERE`, and at most an order and a
   limit. A text that is not a sentence of the grammar is refused,
   whatever it holds. Three rules follow, for the key of a statement,
-  which is `tenant_id` in the data plane and `user_id` in the directory:
+  which is `tenant_id` in the data plane; in the directory it is `user_id`,
+  or, for the statement that finds the person of a session, the digest of
+  its token:
   - every table and column is one of the schema, a result has the name
     of its column, and no alias is declared twice;
   - the first test of `WHERE` is the key of the first table equal to
@@ -103,8 +105,8 @@ a proof ([what is not proven yet](./testing.md#what-is-not-proven-yet)).
   nothing widens the key or a tie. That is an argument about how SQLite
   reads such a sentence, not a proof; the tests with two tenants, below,
   stay. For the directory the reader holds less: the rows are those of
-  the user and what is tied to them, and a person reads whether the user
-  may see all of that.
+  the user, or of the session with that digest, and what is tied to them,
+  and a person reads whether the caller may see all of that.
 - The same statements run in two places: on D1 inside the Worker, and on
   SQLite in native tests, against the same migration files. The native
   tests fill **two tenants**, which share identifiers on purpose, and
@@ -165,27 +167,43 @@ never inside parentheses or beside an `OR`.
 
 Four rules follow, and the reader names the first one a change breaks:
 
-1. **Grammar.** Every text is a sentence of its form, a change has at
-   least one step, and two texts are held to the letter: the outcome of the
-   plane, and the "new" with a parameter in the place of its event.
-2. **Names.** An event inserts into the audit record of its plane and
-   names every column of it once. A statement that changes names a table of
-   the schema that is no audit record, and columns of it, each once, with as
-   many values as names. An alias is no table and no key word, and every
-   reference of an event is one of its alias. Every guard reads the audit
-   record of the plane.
-3. **Key.** The first test of an event's condition is `alias.column =
-   parameter`, and the key of an `UPDATE` is a column, where the column is a
-   key of its table by itself. So an event inserts one row or none, and an
-   `UPDATE` changes one row or none. An `UPDATE` does not set its key.
-4. **Batch.** The "new" of a step names the parameter its event inserts as
-   its identifier. The first event has no guard, inserts `?3` as its
-   identifier and is keyed by `?1`. Every event inserts `?2` as the instant,
-   `?4` as the reference of the request, and an identifier of its own. Every
-   later event ends with the guard of `?3`, so it waits for the first. The
-   statement that changes guards on the event of its own step, and an
-   `UPDATE` has the table, the key column and the key parameter of that
-   event.
+1. **Grammar.** Every text of the change is a sentence of its form, and a
+   change has at least one step. Two texts are held to the letter: the
+   outcome is the constant of its plane, and a "new" is its one text with a
+   parameter in the place of its event.
+2. **Names.**
+   - An event inserts into the audit record of its plane and names every
+     column of it, once; it has as many items as names. A `type` stands
+     where the name is `event_type`, and `json_object` where it is
+     `detail`, and neither stands anywhere else.
+   - The table an event reads is a table of the schema and no audit record.
+     Its alias is no table and no key word. Every reference of the event is
+     `alias.column`, with a column of that table.
+   - The table of a statement that changes is a table of the schema and
+     **no audit record**. The names it sets or inserts are columns of it,
+     each once, and it has as many values as names. The key of an `UPDATE`
+     is a column of it.
+   - The table of every guard is the audit record of the plane.
+3. **Key.** The first test of an event's condition is
+   `alias.column = parameter`, and the key of an `UPDATE` is a column, where
+   the column is **a key of its table by itself**: its primary key or a
+   `UNIQUE` column, alone. So an event inserts one row or none, and an
+   `UPDATE` changes one row or none. An `UPDATE` does not set the column it
+   is keyed by.
+4. **Batch.**
+   - The "new" of a step names the parameter that its event inserts as
+     `event_id`.
+   - The first event has no guard. It inserts `?3` as `event_id`, and its
+     key is compared with `?1`.
+   - Every event inserts `?2` as `occurred_at` and `?4` as
+     `request_reference`, and a parameter as `event_id` that no other event
+     of the change inserts.
+   - Every event after the first ends with the guard of `?3`: it waits for
+     the first.
+   - The guard of the statement that changes names the event of its own
+     step.
+   - An `UPDATE` has the table, the key column and the key parameter of the
+     event of its step: it changes the row the event was decided on.
 
 A statement that changes has one `WHERE`, and it ends with the guard of its
 step, so it touches nothing unless an event with that identifier exists.

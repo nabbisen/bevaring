@@ -28,8 +28,8 @@ offboarding).
 | 0.4.0 and later | Invitation, LifecycleRequest; Contact, SubscriptionContract, SyncCursor, ActionExecution, HealthSnapshot, DepartmentHandoff — each with the workflow that needs it |
 
 Of milestone 0.2.0, sessions and the audit events of the control plane
-exist as types, tables and changes of the store. No request starts or ends
-a session yet.
+exist as tables and changes of the store, with types for their identifiers
+and for the digest of a token. No request starts or ends a session yet.
 
 ## The chain
 
@@ -120,12 +120,13 @@ stored nowhere. A digest is no secret: it does not lead back to the token.
 A session records how the person signed in (`development` is the one
 method), when it started, and when its lifetime ends.
 
-A session **lives** at an instant when it has not been ended, its lifetime
-has not passed, and its user is active. At the instant its lifetime ends
-it no longer lives. It is ended before that in one of two ways, and each
-is written down with its time: the person signs out, or signs in again with
-this session, which replaces it. A session whose lifetime has passed is not
-marked. Whether a session has started is not asked: two machines have two
+A session **lives** at an instant when it has not been ended and its
+lifetime has not passed. At the instant its lifetime ends it no longer
+lives. It names its person to a request only while it lives **and** that
+person is active. It is ended before its lifetime passes in one of two
+ways, whether or not the person is still active, and each is written down
+with its time: the person signs out, or signs in again with this session,
+which replaces it. A session whose lifetime has passed is not marked. Whether a session has started is not asked: two machines have two
 clocks, and signing out right after signing in must not fail for it.
 
 **AuditEvent of the control plane.** The record of one change: when, what

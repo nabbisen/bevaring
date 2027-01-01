@@ -96,7 +96,7 @@ pub trait Directory {
     -> impl Future<Output = Result<Option<Principal>, PortError>>;
 
     /// The user of the session with this token digest, when the session
-    /// lives at `at`: it has not ended, it has not expired, and its user is
+    /// lives at `at` (it has not ended and has not expired) and its user is
     /// active. `None` for every other digest.
     fn session_user(
         &self,
@@ -122,7 +122,8 @@ pub trait DirectoryChanges {
         start: &SessionStart,
     ) -> impl Future<Output = Result<ChangeOutcome, PortError>>;
 
-    /// Ends a session that lives, with the reason `signed_out`.
+    /// Ends a session that lives, with the reason `signed_out`, whether or
+    /// not its user is still active.
     ///
     /// [`ChangeOutcome::NothingChanged`]: no session with this digest lives.
     fn end_session(

@@ -212,7 +212,9 @@ impl DirectoryChanges for MemoryStore {
         }
         let mut sessions = self.sessions.borrow_mut();
         let at = start.stamp.at;
-        // What the database refuses fails the whole change.
+        // What the database refuses of a session fails the whole change. No
+        // events are held here, so an event identifier that an earlier
+        // change used is not refused.
         let refused = start.expires_at <= at
             || sessions.contains_key(&start.digest)
             || sessions.values().any(|session| session.id == start.session)

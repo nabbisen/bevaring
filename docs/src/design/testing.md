@@ -54,13 +54,15 @@ They carry the weight of tenant isolation, so they deserve a description.
   - **equivalence** — the store on SQL and the store in memory give the
     same answers to the same questions, and the same outcomes to the same
     changes, so the use-case tests and the statement tests describe one
-    behaviour.
+    behaviour. The store in memory holds no audit events, so the two agree
+    as long as no change uses an event identifier of an earlier one.
 - Static tests read the catalogue itself. Each statement is read with a
-  grammar that holds its key, the tenant or the user, so that no
-  condition widens it ([Tenancy](./tenancy.md), layer 3); statements that
-  break each rule are tests too, and each is refused for that rule. A
-  data-plane statement also binds the tenant first, and every statement
-  names its columns and never touches a table of the other plane. A second
+  grammar that holds its key (the tenant, the user or a token digest), so
+  that no condition widens it ([Tenancy](./tenancy.md), layer 3);
+  statements that break each rule are tests too, and each is refused for
+  that rule. A data-plane statement also binds the tenant first, and every
+  statement names its columns and never touches a table of the other plane.
+  A second
   reader reads the texts of every change, holds them to their forms and to
   four rules that keep each statement that changes to the audit event of its
   step ([Tenancy](./tenancy.md), layer 3), and texts that break each rule are

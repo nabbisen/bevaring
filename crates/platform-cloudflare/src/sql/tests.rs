@@ -928,7 +928,8 @@ fn names_are_sound(sentence: &Sentence<'_>, schema: &Schema) -> bool {
 }
 
 /// Judges a reading statement against its key: `tenant_id` for the data
-/// plane, `user_id` for the directory.
+/// plane; `user_id` for the directory, and `token_digest` for the statement
+/// that finds the user of a session.
 ///
 /// Why a statement that passes holds its key is argued in RFC 003: a test
 /// has one operator and `OR` stands inside parentheses only, so the first

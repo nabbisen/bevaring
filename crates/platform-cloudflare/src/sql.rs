@@ -6,7 +6,7 @@
 //!
 //! - a **directory** statement reads the control plane and never names a
 //!   table of the data plane;
-//! - a **data** statement reads or writes the records of one tenant. Its
+//! - a **data** statement reads the records of one tenant. Its
 //!   query is built from a [`TenantScope`], its first parameter `?1` is
 //!   that scope's tenant, and every table it names is restricted by it.
 //!
