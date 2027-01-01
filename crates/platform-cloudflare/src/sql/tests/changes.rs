@@ -889,9 +889,19 @@ fn what_names_something_wrongly_is_refused_for_names() {
         c(Swap("WHERE token_digest", "WHERE token")),
         // Nor these. In each, one thing is wrong, and nothing else of the
         // reader would refuse it.
+        // Where a type and an object may stand, each way.
         e(Swap("s.user_id", "json_object('a', ?1)")),
+        e(Swap("json_object('reason', 'signed_out')", "?5")),
+        e(Swap("s.user_id", "'session.ended'")),
+        e(Swap("'session.ended'", "?5")),
+        // One item more than names, and one fewer.
         e(Swap("'signed_out')", "'signed_out'), ?4")),
+        e(Swap(", json_object('reason', 'signed_out')", "")),
+        // A column named twice, and one that the record does not have.
         e(Swap("actor_user_id", "target_id")),
+        e(Swap("actor_user_id", "actor")),
+        // One value more than names.
+        change("INSERT INTO session (session_id) SELECT ?5, ?6 WHERE G3"),
         (
             Names,
             Of::End,
