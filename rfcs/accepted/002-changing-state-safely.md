@@ -84,7 +84,7 @@ each.
 | U1 | The notice of the environment on every page | Every page, also every refusal, carries it, in both languages |
 | U2 | Migration `0002`: sessions, the audit record of the control plane, their vocabularies and the triggers. The statements of the changes; the batch that binds a change to its event; the store that applies it; the rules of the catalogue for statements that change. `tools/seed.py` knows the new tables | Contract tests on SQLite with the same migration files. No address changes yet, so nothing runs in the local runtime |
 | U3 | The pipeline for `POST` up to check 4; the reader of a form; sessions and their cookie; the two addresses of sign-in and the page between them; the end-to-end gate signs in the new way | Open the link, confirm, be signed in by a session. The key is in no cookie. The batch is seen to work in the local runtime, through the gate |
-| U4 | The anti-forgery token; signing out; the page "You are signed out"; the pages of every refusal; the documents of all units read once more against what was built | Sign out. The cookie of the ended session opens nothing. A forged request is refused. Every refusal says what it must |
+| U4 | The anti-forgery token; signing out; the page "You are signed out"; the pages of every refusal that a request of this RFC can be given; the documents of all units read once more against what was built | Sign out. The cookie of the ended session opens nothing. A forged request is refused. Every refusal says what it must |
 
 The store of U2 applies a batch on SQLite, in the contract tests. The
 binder for D1 learns to run one in U3, where a request reaches it and
@@ -155,8 +155,12 @@ button "Sign out" next to the name.
 a page that says so:
 
 > **You are signed out**
-> To sign in again, open the sign-in link that the tool printed when it
-> started the server. The link works until that server stops.
+> To sign in again, open the sign-in link that the development server
+> printed when it started. The link works until that server stops.
+
+(Until 2027-01-01 the text named "the tool" and not "the development
+server". The page "Sign-in required" calls the same link by the second
+name, and the owner decided that both pages use it.)
 
 The page states a fact and not an event, because anybody who is not
 signed in can open it. Its last sentence is there because the link stays
@@ -418,7 +422,7 @@ they do not, the answer is the refusal that every address gives.
 | | The key; an active user | The page that offers to sign in, naming the person. Also for a browser that is signed in already |
 | `POST /auth/development` | Checks 1 to 3 of the pipeline first. Then as above, with the key in the field `key` of the form | The same refusals |
 | | The key; an active user | A session starts. If the cookie of the request names a session that lives, that session ends in the same batch, with the reason `replaced` and an event of its own. 303 to the start page, with the new cookie |
-| `POST /auth/sign-out` | Checks 1 to 3 first. Nobody is signed in: the session ended, expired, or never was | Nothing is changed on the server. The cookie is removed. 303 to `/auth/signed-out` |
+| `POST /auth/sign-out` | Checks 1 to 3 first. Nobody is signed in: the session ended, expired, or never was, or its user is no longer active | The session of the cookie's token is ended if it still lives, which is the last case; otherwise nothing is changed on the server. The cookie is removed if the request held a session token. 303 to `/auth/signed-out` |
 | | Somebody is signed in | Check 5, then the batch. Whether the batch applied or another request ended the session a moment before: the cookie is removed, 303 to `/auth/signed-out` |
 | `GET /auth/signed-out` | Nobody is signed in | The page "You are signed out" |
 | | Somebody is signed in | 303 to the start page: the page would not be true |
@@ -429,13 +433,26 @@ other**, for `GET` and for `POST`. (Decided by the project owner on
 everybody, as 0.1.0 answers, and a person who was signed in and opened
 an old link was told "You are not signed in", which was not true.)
 
+**Signing out ends a session that opens nothing, too.** A user who was
+made inactive is nobody, and their session is still a row that lives: it
+would open the pages again if the user were made active within its
+lifetime. Signing out ends it, with its event, and needs no anti-forgery
+token for it, because such a session opens nothing. (Decided by the
+project owner on 2027-01-02, with the handoff of U4. Until then the
+table said that signing out as nobody changes nothing on the server.)
+
 Static files are served by the runtime, to everybody, as today.
 
 What follows from the table for a person:
 
 - **Pressing "Sign out" twice, or in a tab that is a day old, ends at
-  "You are signed out"** and never at a refusal. Being signed out is the
-  state that was asked for.
+  "You are signed out"** and not at a refusal. Being signed out is the
+  state that was asked for. The one exception is a tab that was opened
+  before the same browser signed in again: its form holds the token of
+  the session that was replaced, and it is refused with "This form is
+  out of date", as the table of refusals says. (The exception was added
+  on 2027-01-02, by the owner's decision: this sentence and that table
+  disagreed, and the table holds.)
 - **Signing in while signed in leaves one session**, the new one. A copy
   of the older session token is worth nothing from then on.
 - **The form of sign-in sent twice at the same instant starts two
@@ -517,8 +534,13 @@ page.
 | The form cannot be read, or holds a field the address does not know | 400 | The request could not be read | *Nothing was changed.* | `bad_request` |
 | Nobody is signed in | 403 | Sign-in required | As today. *Nothing was changed.* | `unauthenticated` |
 | The anti-forgery token is missing or of another session | 403 | This form is out of date | You signed out or signed in again after this page was opened. Open the page again and repeat what you did. *Nothing was changed.* | `stale_form` |
-| The record is no longer as the form saw it | 409 | This was changed in the meantime | The page shows its state now. *Nothing was changed.* | `conflict` |
+| The record is no longer as the form saw it. (Not built by U4: see below) | 409 | This was changed in the meantime | The page shows its state now. *Nothing was changed.* | `conflict` |
 | The outcome is not known | 503 | We could not confirm whether this was done | Open the page again to see its state before you repeat it. | `unconfirmed` |
+
+**The page of 409 is built with the first form that changes a record.**
+It shows that record as it is now, and no address of this RFC can answer
+it. (Decided by the project owner on 2027-01-01, with the handoff of U4.
+Until then it was among the pages of U4.)
 
 The refusals that exist today (404, 405, the permission, the directory
 that cannot answer) keep their pages and add *Nothing was changed* when
@@ -673,8 +695,11 @@ change.
 Every new text exists in Japanese and English: two pages, the button,
 the refusals, the two closing sentences, the notice.
 
-"Sign out" is a button in a form, in the navigation region of the
-header, not a link: a link would be a `GET`. It is reached and used with
+"Sign out" is a button in a form, in the header, directly after the
+name of the person and outside the navigation of links. It is not a
+link: a link would be a `GET`. It is not printed. (Until 2027-01-02 this
+sentence said "in the navigation region of the header". The navigation
+holds links only, and the owner decided the place.) It is reached and used with
 the keyboard like every button. The page of sign-in has one heading, one
 sentence and one button. The notice of the environment is a region with
 a name, before the header, so that a screen reader meets it first and
