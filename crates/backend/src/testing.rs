@@ -7,6 +7,9 @@
 //!
 //! It holds sessions and no audit events: no port reads an event.
 
+#[cfg(test)]
+mod tests;
+
 use core::cell::RefCell;
 use core::future::Future;
 use core::pin::pin;
