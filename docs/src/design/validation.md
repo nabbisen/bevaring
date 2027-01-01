@@ -408,6 +408,13 @@ The rules that came out of this run are on the
   repository, and a change of the stylesheet can undo a result without a
   failing check. Until a gate lays the pages out, they are measured and
   looked at before every release, and the result is recorded here.
+- **Words of Latin letters only.** The measure of claim 39 reads runs of
+  Latin letters and digits. Japanese text breaks between characters, and
+  the measure does not see it: in the narrowest window the Japanese pages
+  break inside a word written in katakana. (Added on 2027-01-01. A
+  picture of unit 002-03 showed it, and the development team named it;
+  the [interface design](./ui.md#narrow-windows-and-large-text) is
+  corrected.)
 
 ## Run 6 — the security audit before the first release (2026-12-30)
 
@@ -875,6 +882,52 @@ versions are those of Run 1.
 - The wait was tried with a process that holds memory and a port, not
   with the runtime itself, and on one machine.
 
+## Run 11 — the first change in the local runtime (2027-01-01)
+
+### Question
+
+[RFC 002](https://github.com/nabbisen/bevaring/blob/main/rfcs/accepted/002-changing-state-safely.md)
+assumed two things until its third unit: that the database's interface
+for Rust returns for a batch what its interface for JavaScript returned
+in Run 7, and that the module keeps within its budget with SHA-256 and
+HMAC in it. The unit also reads a body in pieces for the first time. Do
+they hold?
+
+### Method
+
+The product itself, as unit 002-03 built it, at commit `5768095`: its
+end-to-end gate, run by the development team and again by the architect;
+the team's planted defects; 79 requests of the architect's own to a
+running server on a database of its own; and a browser without a window
+that the team drove by keys. The versions are those of Run 1, with
+`sha2` 0.11.3, `hmac` 0.13.0 and `getrandom` 0.4.4.
+
+### Results
+
+| # | Claim | Result |
+|---|---|---|
+| 97 | Through the interface for Rust a batch returns one result for each statement, with the rows of the last, and the outcome reads as the number 1 or 0. | **Proven.** A sign-in wrote a session and its event and read 1; a sign-in of a user who is not active wrote nothing and read 0. |
+| 98 | A batch that fails through that interface is an error of the call and leaves nothing: what an earlier statement of it inserted is not there. | **Proven** for one place of failure. With a trigger that refuses every new session, the event that the batch had inserted before was gone and the database was what it had been. With the statements run one after the other, planted, the event stayed and the gate failed. |
+| 99 | The module keeps within its budget. | **Proven.** 206,258 bytes compressed of 1,000,000; it was 182,942. |
+| 100 | A body can be read in pieces from Rust, and the reading can stop. | **Proven.** A body in chunks that passes 16,384 bytes and is not ended is answered 413 while it is still open. |
+| 101 | A refusal that is decided from the head of a request reaches the client before its body has arrived. | **Disproven** for the local runtime, by the team: with a stated length and nothing or half of the body sent, 403, 413 and 415 gave no answer in three seconds, and at once when all of it had arrived. The Worker has answered; the runtime waits. |
+| 102 | The runtime hands the Worker repeated fields of a head as one value, joined with a comma and a space. | **Proven** for `Sec-Fetch-Site` and `Content-Type`: two fields `same-origin` are refused, and a second `Content-Type` behind a parameter of the first is not seen. |
+| 103 | Sign-ins at the same time keep the record whole. | **Proven as far as it was tried.** Twenty at once with one cookie: twenty sessions, each with its event, the session of the cookie ended once with one event, and twenty-one different tokens. |
+| 104 | A browser sends for the form of sign-in one field, `key`, as `application/x-www-form-urlencoded`, with `Sec-Fetch-Site: same-origin`, and nothing more. | **Proven** in Chromium, by the team. |
+
+### Limits of this run
+
+- The local runtime and the local database only. Claim 101 says nothing
+  of the platform, where it matters more: see "Not validated yet".
+- Claim 98 fails the batch at one statement. That a batch leaves nothing
+  wherever it fails rests on claims 8 and 77 and on the tests on SQLite,
+  and no run loses the answer of a batch that applied.
+- One browser engine, without a window, driven by a script. Nobody sat
+  at a keyboard, and no screen reader was used.
+- The pictures of this unit showed what Run 5 could not: its measure of
+  broken words reads runs of Latin letters and digits, and Japanese text
+  breaks between characters. Run 5 says so now.
+
 ## Platform facts verified in documentation (2026-12-29)
 
 These are read from Cloudflare's documentation on the stated date. Limits
@@ -904,6 +957,7 @@ depends on them.
 | Assumption | Why it matters | When it is validated |
 |---|---|---|
 | Production CPU time and cold-start time of the Worker | Interactive performance targets | First staging deployment (milestone 0.4.0) |
+| When a refusal that is decided from the head of a `POST` reaches the client, and how much of a body the platform takes in before the Worker is asked. Locally the runtime waits for the whole stated body (claim 101). | The limit of 16 KiB protects the Worker, not what stands in front of it | First staging deployment (milestone 0.4.0) |
 | D1 latency from the Worker's location to the database's location | Page response time; session lookups | First staging deployment |
 | D1 behaviour at a realistic evidence volume: query plans, rows scanned | Tenant size limits, index design | Before the pilot (milestone 0.5.0) |
 | Queue retry, dead-letter and replay behaviour on the real platform | Ingestion reliability | Milestone 0.2.0, then staging |

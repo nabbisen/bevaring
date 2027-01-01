@@ -190,8 +190,8 @@ another place is named.
 | The local runtime hands the Worker the fields `Sec-Fetch-Site`, `Origin`, `Content-Type` and `Content-Length` as they were sent. A body sent in chunks arrives without a stated length | Claim 79 |
 | A form of our own pages posts with `Origin: null`, because the pages say `Referrer-Policy: no-referrer`. It posts with `Sec-Fetch-Site: same-origin` | Claim 80, two browser engines |
 | A page of another server on the same host, on another port, posts here **with** a `SameSite=Lax` cookie of this server, and with `Sec-Fetch-Site: same-site`. A page of another site posts without the cookie, and with `cross-site` | Claim 81, two browser engines |
-| **Assumed.** The Rust interface to the database returns what the runtime's own interface returned in claim 76 | Shown by the first step of U3. The probe used the runtime's interface for JavaScript |
-| **Assumed.** The module stays within its size budget with SHA-256 and HMAC in it. The budget is for the compressed module: 180,808 of 1,000,000 bytes today | Measured by U3 |
+| The Rust interface to the database returns what the runtime's own interface returned in claim 76, and a batch that fails through it leaves nothing | Claims 97 and 98, Run 11. (Assumed until unit U3 showed it, on 2027-01-01) |
+| The module stays within its size budget with SHA-256 and HMAC in it: 206,258 of 1,000,000 bytes, compressed | Claim 99, Run 11. (Assumed until unit U3 measured it, on 2027-01-01) |
 | **Not known.** That a hosted database behaves like the local one in each of these. That a third browser engine, WebKit, sends what the two engines sent | Not validated. Nothing of 0.2.0 is hosted |
 
 ### The words

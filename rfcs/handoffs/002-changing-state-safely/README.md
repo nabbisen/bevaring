@@ -11,7 +11,7 @@ can be built and reviewed alone.
 |---|---|---|---|
 | 002-01 | [The notice of the environment](./01-the-notice-of-the-environment.md) | — | **Approved** on 2026-12-30 in its first round, as built at `ccdefe2` |
 | 002-02 | [A change and its audit event](./02-a-change-and-its-audit-event.md): migration `0002`, the statements that change, the batch and the rules of the catalogue | [003-01](../003-the-foundation-after-its-first-reading/README.md) | **Approved** on 2027-01-01 in its first round, as built at `78a9b1d` |
-| 002-03 | [Sessions and sign-in by a form](./03-sessions-and-sign-in-by-a-form.md): the pipeline for `POST` up to check 4, the reader of a form, sessions and their cookie, sign-in. The binder for D1 runs a batch here, where the end-to-end gate runs it | 002-01, 002-02 | Written on 2027-01-01; to be built |
+| 002-03 | [Sessions and sign-in by a form](./03-sessions-and-sign-in-by-a-form.md): the pipeline for `POST` up to check 4, the reader of a form, sessions and their cookie, sign-in. The binder for D1 runs a batch here, where the end-to-end gate runs it | 002-01, 002-02 | **Approved** on 2027-01-01 in its first round, as built at `5768095` |
 | 002-04 | The anti-forgery token, signing out, the pages of every refusal | 002-03 | Not written yet |
 
 Unit 003-01 is the one unit of

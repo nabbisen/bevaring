@@ -67,10 +67,19 @@ the size of its text. What holds then:
 - **The page never scrolls sideways.** Its parts wrap. A table that does
   not fit scrolls inside its own region. The region carries the name of
   the table, and the keyboard reaches and scrolls it.
-- **A word stays whole.** A word is broken only when it is longer than
-  the line it stands on. That happens to a long name or address from a
-  customer's system and, in the narrowest window, to the identifier of a
-  rule. It happens to nothing the catalogue says.
+- **A word stays whole**, in a text whose words stand between spaces. A
+  word is broken only when it is longer than the line it stands on. That
+  happens to a long name or address from a customer's system and, in the
+  narrowest window, to the identifier of a rule. It happens to nothing
+  the catalogue says in English.
+- **Japanese text breaks between characters**, as a browser breaks it,
+  by the strict rules of the language for what may begin and end a line.
+  A word written in katakana can therefore stand on two lines, in running
+  text and in a heading. (This sentence was added on 2027-01-01. Until
+  then the rule above claimed every language, which was not true: the
+  notice of the environment breaks inside デモ in the narrowest window.
+  A heading is to break between phrases where a browser can do that; it
+  is built with the next unit of RFC 002.)
 - **A cell keeps its natural units.** A column is never narrower than a
   short label. A value in a cell is not broken between the letters of a
   Japanese phrase or of a date. The cell that names a row holds a name
