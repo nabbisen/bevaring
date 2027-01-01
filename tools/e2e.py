@@ -37,6 +37,7 @@ must say the same then, with a warning, because no new data arrived.
 from __future__ import annotations
 
 import contextlib
+import errno
 import http.client
 import json
 import os
@@ -84,6 +85,11 @@ LAST_REQUEST_PATH = "/the-last-request-of-this-run"
 # How long the log is waited for. On a slow machine the record was seen some
 # milliseconds after its answer; the wait ends when it is there.
 LOG_TIMEOUT_S = 10.0
+# How long a port is waited for once no process of a run is left. A process
+# that is ending shows no environment, and so no mark of its run, before
+# its sockets are closed (validation record, Run 10, claim 95): asked at
+# once, the port still accepted a connection in 116 of 120 cases.
+PORT_TIMEOUT_S = 5.0
 # How long nothing is asked of a server before its last request. A record
 # names nothing of its request, so the record of the last request is known
 # by the time its reference begins with: the Worker made every reference
@@ -321,6 +327,24 @@ def gone(mark: str, timeout: float = 20.0) -> list[int]:
     while (left := marked(mark)) and time.monotonic() < deadline:
         time.sleep(0.2)
     return left
+
+
+def listening(port: int, timeout: float = PORT_TIMEOUT_S) -> bool:
+    """Whether a port of this machine is still open after `timeout` seconds: not, if all is well.
+
+    Only a connection that is refused says that nothing listens. One that
+    gets no answer says nothing: a listener that accepts nobody takes the
+    first connection and leaves the next ones waiting.
+    """
+    deadline = time.monotonic() + timeout
+    while True:
+        with socket.socket() as probe:
+            probe.settimeout(1.0)
+            if probe.connect_ex((dev.LOOPBACK, port)) == errno.ECONNREFUSED:
+                return False
+        if time.monotonic() >= deadline:
+            return True
+        time.sleep(0.05)
 
 
 class Server:
@@ -1502,9 +1526,7 @@ def files_with(directory: Path, secret: str) -> list[str]:
 def check_stopped(tool: Tool, report: Report) -> None:
     """After a stop: no process, no listener, and everything printed is read."""
     report.equal(gone(tool.mark), [], "no process is left")
-    with socket.socket() as probe:
-        probe.settimeout(1.0)
-        report.check(probe.connect_ex((dev.LOOPBACK, tool.port)) != 0, "nothing listens on the port")
+    report.check(not listening(tool.port), f"nothing listens on the port, {PORT_TIMEOUT_S:.0f} s after the last process was gone at the latest")
     report.check(tool.read(10), "everything the tool and the server printed was read")
 
 

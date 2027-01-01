@@ -836,6 +836,7 @@ versions are those of Run 1.
 | 93 | After a pause of 0.2 s in which nothing is asked of the server, the reference of the next request is younger than the middle of the pause, and every reference before is older. | **Proven as far as it was tried.** Over 119 requests on one core the reference lay between 0 and 4 ms after the clock read at the end of the pause; the boundary is 100 ms before it. (A 120th comparison met the record of the server's own first request: a slip of the measuring script.) The corrected gate: 20 whole runs (12 on all cores, 8 on one), none failed, 6,136 checks each time, and in every server exactly one record was younger than the boundary. The second reader: 30 more servers, each with exactly one such record; on a core shared with a busy program the reference of 100 requests lay 1 to 86 ms after the clock and never before it, so load moves a reference away from the boundary. A request planted 160 ms into the pause, or between the reading of the clock and the last page, failed the new check with 2 for 1. One planted 40 ms into the pause did not, and need not: its record is older than the boundary and is not taken for the last. |
 | 94 | The corrected gate fails when the record of the last page cannot be known. | **Proven** by four planted defects, one at a time: the boundary in the future, the boundary an hour back (every record counts: the new check fails with 9 for 1), the tool's line never comes, the last page is not asked for. |
 | 95 | A process that was killed shows the mark of its run for as long as it holds its port. | **Disproven**, and this is why another check of the gate fails now and then (see the limits). The gate knows the processes of a run by a variable of their environment and asks the port once, when none shows it. A process that is ending shows no environment before its sockets are closed: of 120 processes that listened on a port and were killed, 116 still accepted a connection at the moment their mark was gone, whether they held 16 MiB or 1 GiB. |
+| 96 | The gate waits for the port of a stopped tool, for five seconds at most, and still fails when something is left listening. | **Proven as far as it was tried.** With the gate's own search for the processes of a run before it, a port that a killed process of 1 GiB had held accepted a connection in 160 of 160 cases when asked once, and in none after the wait, which was 51 ms at its longest. Six whole runs, three of them on a core shared with a busy program, did not fail. A listener planted on the port of each stopped tool failed the check in 7 of 7. The first form of the wait did not: it took every connection that was not made for a closed port, and a listener that accepts nobody takes one connection and leaves the next waiting. Only a refused connection counts now. |
 
 ### Limits of this run
 
@@ -868,9 +869,11 @@ versions are those of Run 1.
 - Another check failed twice: once in 26 runs on the quiet machine, and in
   the second reader's one run on a shared core. After the tool was killed
   while its server started, something listened on its port, and no
-  process of the run was left. Claim 95 is the cause. The check is not
-  repaired in this run: it asks the port once, and it has to wait for the
-  port as it waits for the processes.
+  process of the run was left. Claim 95 is the cause, and claim 96 the
+  repair. That the two failures were this cause is concluded and not
+  shown: neither was caught while it happened.
+- The wait was tried with a process that holds memory and a port, not
+  with the runtime itself, and on one machine.
 
 ## Platform facts verified in documentation (2026-12-29)
 
