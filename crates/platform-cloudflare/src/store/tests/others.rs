@@ -20,7 +20,7 @@ use crate::sql::{self, Change, Plane, Query};
 use crate::store::ChangeDatabase;
 use crate::test_support::{
     NOW, Sqlite, alpha, beta, digest_of, insert_membership, insert_tenant, insert_user, numbered,
-    open,
+    open, table_planes,
 };
 
 const PERSON_SESSIONS: u64 = 0x10;
@@ -194,28 +194,27 @@ fn changes() -> Vec<Change> {
     changes
 }
 
-/// The rows of the directory, split into the person's and everybody
-/// else's. Rows that belong to nobody are with everybody else's.
+/// The rows of every table, split into the person's and everybody else's.
+/// A row that names no person, as that of an organization, is with everybody
+/// else's. The tables are those of the schema, so that one added later is
+/// compared without anybody remembering it.
 fn rows(connection: &Connection) -> (BTreeMap<String, Vec<String>>, BTreeMap<String, Vec<String>>) {
     let mut person_rows = BTreeMap::new();
     let mut other_rows = BTreeMap::new();
-    for (table, owner) in [
-        ("app_user", "user_id"),
-        ("membership", "user_id"),
-        ("session", "user_id"),
-        ("directory_audit_event", "actor_user_id"),
-    ] {
+    for table in table_planes().into_keys() {
         let mut statement = connection
             .prepare_cached(&format!("SELECT * FROM {table}"))
             .unwrap();
         let columns = statement.column_count();
-        let owner = statement.column_index(owner).unwrap();
+        let owner = ["user_id", "actor_user_id"]
+            .into_iter()
+            .find_map(|column| statement.column_index(column).ok());
         let mut mine = Vec::new();
         let mut theirs = Vec::new();
         let mut all = statement.query([]).unwrap();
         while let Some(row) = all.next().unwrap() {
             let values: Vec<Value> = (0..columns).map(|c| row.get(c).unwrap()).collect();
-            if values[owner] == Value::Text(person().to_string()) {
+            if owner.is_some_and(|owner| values[owner] == Value::Text(person().to_string())) {
                 mine.push(format!("{values:?}"));
             } else {
                 theirs.push(format!("{values:?}"));
@@ -223,8 +222,8 @@ fn rows(connection: &Connection) -> (BTreeMap<String, Vec<String>>, BTreeMap<Str
         }
         mine.sort();
         theirs.sort();
-        person_rows.insert(table.to_owned(), mine);
-        other_rows.insert(table.to_owned(), theirs);
+        person_rows.insert(table.clone(), mine);
+        other_rows.insert(table, theirs);
     }
     (person_rows, other_rows)
 }
