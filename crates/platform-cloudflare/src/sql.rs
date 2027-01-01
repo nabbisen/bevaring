@@ -177,8 +177,6 @@ pub fn memberships_active(user: UserId) -> Query {
     Query::directory(&MEMBERSHIPS_ACTIVE, vec![Param::text(user)])
 }
 
-// --- data ----------------------------------------------------------------
-
 const SESSION_USER: Statement = Statement {
     name: "session_user",
     plane: Plane::Directory,
@@ -198,6 +196,8 @@ pub fn session_user(digest: &TokenDigest, at: Timestamp) -> Query {
         vec![Param::text(digest), Param::Integer(at.unix_millis())],
     )
 }
+
+// --- data ----------------------------------------------------------------
 
 const ACCOUNT_LIST: Statement = Statement {
     name: "account_list",
@@ -349,6 +349,8 @@ const TICKET_UNLINKED_COUNT: Statement = Statement {
 pub fn ticket_unlinked_count(scope: &TenantScope) -> Query {
     Query::data(&TICKET_UNLINKED_COUNT, scope, Vec::new())
 }
+
+// --- changes -------------------------------------------------------------
 
 /// One step of a change.
 #[derive(Debug, PartialEq, Eq)]

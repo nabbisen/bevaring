@@ -128,8 +128,9 @@ ways, each written down with its time. Its person signs out, which works
 also when that person is no longer active. Or somebody signs in with a
 request that carries it, the same person or another one, and the new
 session replaces it; that happens only when whoever signs in is active. A
-session whose lifetime has passed is not marked. Whether a session has started is not asked: two machines have two
-clocks, and signing out right after signing in must not fail for it.
+session whose lifetime has passed is not marked. Whether a session has
+started is not asked: two machines have two clocks, and signing out right
+after signing in must not fail for it.
 
 **AuditEvent of the control plane.** The record of one change: when, what
 (`session.started` or `session.ended`), who asked, the session, the

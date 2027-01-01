@@ -5,6 +5,10 @@
 //! same outcome, and leaves the same rows of that person, whether or not
 //! other people exist in the same database. After a change, every row of
 //! the other people is as it was.
+//!
+//! What the proof does not cover: no change of it comes with another
+//! person's token. A sign-in that does ends that person's session, on
+//! purpose.
 
 use std::collections::{BTreeMap, BTreeSet};
 
