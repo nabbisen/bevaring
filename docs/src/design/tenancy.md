@@ -19,13 +19,16 @@ that. Each layer says below what is still designed and not built.
 - A **membership** joins a user to a tenant. It carries the role, the
   account scope and the state. All access to a tenant goes through an
   active membership.
-- Everything else — accounts, evidence, signals, actions, audit events —
-  belongs to exactly one tenant.
+- A **session** is one sign-in of a user. Like the user it belongs to no
+  tenant, and so does the audit record of what happens to it.
+- Everything else — accounts, evidence, signals, actions and the audit
+  events about them — belongs to exactly one tenant.
 
-The tenant directory (tenants, users, memberships) is the **control
-plane**. The records of a tenant are the **data plane**. The two are
-separate in the code from the first day, although they share one database
-for now ([ADR 0006](../adr/0006-tenant-data-placement.md)).
+The tenant directory (tenants, users, memberships), the sessions and their
+audit record are the **control plane**. The records of a tenant are the
+**data plane**. The two are separate in the code from the first day,
+although they share one database for now
+([ADR 0006](../adr/0006-tenant-data-placement.md)).
 
 ## Layer 1 — the type system
 
@@ -110,10 +113,12 @@ a proof ([what is not proven yet](./testing.md#what-is-not-proven-yet)).
 - The same statements run in two places: on D1 inside the Worker, and on
   SQLite in native tests, against the same migration files. The native
   tests fill **two tenants**, which share identifiers on purpose, and
-  prove for every statement that the result for one tenant is the same
-  with and without the records of the other.
-- A new statement without its probe against two tenants fails a test:
-  the probes are compared with the list of all statements.
+  prove for every data-plane statement that the result for one tenant is
+  the same with and without the records of the other.
+- A new data-plane statement without its probe against two tenants fails a
+  test: the probes are compared with the list of those statements. The
+  statements and changes of the directory have their own proof, for one
+  person with and without other people ([testing](./testing.md)).
 - A text that changes something is another type than a statement, a
   **change**: it is applied as one atomic batch with its audit event
   ([ADR 0015](../adr/0015-a-change-and-its-audit-event-are-one-batch.md)),

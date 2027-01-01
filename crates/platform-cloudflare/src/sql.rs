@@ -19,8 +19,9 @@
 //! column name and SQLite leaves the name of an unnamed column unspecified.
 //!
 //! The tests of this module hold the catalogue to these rules by reading
-//! it. The tests of [`crate::store`] run every statement against two
-//! tenants.
+//! it. The tests of [`crate::store`] run every data statement against two
+//! tenants, and every statement and change of the directory with and
+//! without other people.
 
 use core::fmt::Display;
 

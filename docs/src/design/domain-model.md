@@ -124,9 +124,11 @@ A session **lives** at an instant when it has not been ended and its
 lifetime has not passed. At the instant its lifetime ends it no longer
 lives. It names its person to a request only while it lives **and** that
 person is active. It is ended before its lifetime passes in one of two
-ways, whether or not the person is still active, and each is written down
-with its time: the person signs out, or signs in again with this session,
-which replaces it. A session whose lifetime has passed is not marked. Whether a session has started is not asked: two machines have two
+ways, each written down with its time. Its person signs out, which works
+also when that person is no longer active. Or somebody signs in with a
+request that carries it, the same person or another one, and the new
+session replaces it; that happens only when whoever signs in is active. A
+session whose lifetime has passed is not marked. Whether a session has started is not asked: two machines have two
 clocks, and signing out right after signing in must not fail for it.
 
 **AuditEvent of the control plane.** The record of one change: when, what

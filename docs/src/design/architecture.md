@@ -80,7 +80,7 @@ browser ── GET /t/{tenant}/accounts/{id}?lang=ja ──► gateway
   4. route: parse the path into a typed route; unknown paths end here
   5. authorize: principal + tenant selector ──► TenantScope, or refuse
   6. use case (backend): needs a TenantScope and a permission
-       └─ ports ──► platform-cloudflare ──► D1 (every statement keyed by tenant)
+       └─ ports ──► platform-cloudflare ──► D1 (a data statement is keyed by tenant)
        └─ core: evaluate the signal rules on the loaded evidence
   7. page model ──► ui ──► HTML document (escaped, localized)
   8. response: status, security headers, no-store

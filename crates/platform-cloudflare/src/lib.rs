@@ -12,8 +12,8 @@
 //!
 //! Everything but `d1` is plain Rust. Its tests run on a developer's
 //! machine against SQLite, with the same migration files that D1 applies,
-//! and prove for every statement that one tenant never sees another
-//! tenant's rows.
+//! and prove for every statement of the data plane that one tenant never
+//! sees another tenant's rows.
 
 pub mod row;
 pub mod sql;
