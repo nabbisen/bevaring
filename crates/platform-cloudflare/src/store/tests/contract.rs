@@ -476,6 +476,7 @@ fn assert_no_text_changes_alone(state: &State, change: &Change) {
 }
 
 /// Every request a state is asked, with its identifiers.
+#[derive(Debug)]
 enum Request {
     End(SessionEnd),
     Start(SessionStart),
@@ -506,74 +507,139 @@ fn ask(state: &State, request: &Request) -> Result<ChangeOutcome, PortError> {
     }
 }
 
-#[test]
-fn a_change_does_what_it_says_and_nothing_else() {
+/// What one request should do on one state, before it is asked.
+struct Case<'a> {
+    state: &'a State,
+    number: u64,
+    request: &'a Request,
+    expected: ChangeOutcome,
+    /// The database as the request should leave it.
+    after: Snapshot,
+}
+
+/// Runs `check` for every request of every state, each on the state as it
+/// was generated.
+fn for_every_request(mut check: impl FnMut(&Case<'_>, &mut Ids)) {
     let mut applied = 0;
     let mut nothing = 0;
     let mut replaced = 0;
     for number in 0..STATES {
         let state = State::generate(number);
         let before = state.snapshot();
-        let digests = state.digests();
-
-        // Contract point 3, on the state itself.
-        for digest in &digests {
-            let at = state.instants(digest);
-            assert_holders(&state, &before, std::slice::from_ref(digest), &at);
-        }
-
         let mut ids = Ids(0x100);
         for request in requests(&state, &mut ids) {
-            state.undone(|| {
-                // Contract points 1 and 2.
-                let (expected, after) = match &request {
-                    Request::End(end) => expect_end(&state, &before, end),
-                    Request::Start(start) => expect_start(&state, &before, start),
-                };
-                let change = match &request {
-                    Request::End(end) => sql::session_end(end),
-                    Request::Start(start) => sql::session_start(start),
-                };
-                assert_no_text_changes_alone(&state, &change);
-                assert_eq!(ask(&state, &request).unwrap(), expected, "state {number}");
-                assert_eq!(state.snapshot(), after, "state {number}");
-
-                // Contract point 3, after the change.
-                let (mut digests, at) = match &request {
-                    Request::End(end) => (vec![end.digest.clone()], end.stamp.at),
-                    Request::Start(start) => (vec![start.digest.clone()], start.stamp.at),
-                };
-                if let Request::Start(SessionStart {
-                    replaces: Some(old),
-                    ..
-                }) = &request
-                {
-                    digests.push(old.digest.clone());
-                }
-                let at = at.unix_millis();
-                assert_holders(&state, &after, &digests, &[at, at + LIFETIME]);
-
-                if expected == ChangeOutcome::Applied {
-                    applied += 1;
-                    replaced += usize::from(matches!(
-                        &request,
-                        Request::Start(start) if after["directory_audit_event"].len()
-                            == before["directory_audit_event"].len() + 2
-                            && start.replaces.is_some()
-                    ));
-                    // Contract point 4: the same change again, with new
-                    // identifiers of its events, at a later instant.
-                    repeat(&state, &request, &after, &mut ids);
-                } else {
-                    nothing += 1;
-                }
-            });
+            let (expected, after) = match &request {
+                Request::End(end) => expect_end(&state, &before, end),
+                Request::Start(start) => expect_start(&state, &before, start),
+            };
+            if expected == ChangeOutcome::Applied {
+                applied += 1;
+                // The start, and the end of the session it replaces.
+                replaced += usize::from(
+                    matches!(request, Request::Start(_))
+                        && after["directory_audit_event"].len()
+                            == before["directory_audit_event"].len() + 2,
+                );
+            } else {
+                nothing += 1;
+            }
+            let case = Case {
+                state: &state,
+                number,
+                request: &request,
+                expected,
+                after,
+            };
+            state.undone(|| check(&case, &mut ids));
         }
     }
-    // The comparison is meaningful only when every case occurs.
+    // A point is proven only when every case occurs.
     assert!(applied > 500, "{applied} applied");
     assert!(nothing > 500, "{nothing} changed nothing");
     assert!(replaced > 100, "{replaced} replaced a session");
+}
+
+/// Contract point 1.
+#[test]
+fn a_change_is_applied_exactly_when_its_condition_holds() {
+    for_every_request(|case, _| {
+        assert_eq!(
+            ask(case.state, case.request).unwrap(),
+            case.expected,
+            "state {}: {:?}",
+            case.number,
+            case.request
+        );
+    });
+}
+
+/// Contract point 2. With `NothingChanged`, what the request should leave is
+/// the whole database as it was.
+#[test]
+fn a_change_writes_what_belongs_to_it_and_nothing_else() {
+    for_every_request(|case, _| {
+        let _ = ask(case.state, case.request).unwrap();
+        assert_eq!(
+            case.state.snapshot(),
+            case.after,
+            "state {}: {:?}",
+            case.number,
+            case.request
+        );
+    });
+}
+
+/// Contract point 3, on every state and after every request.
+#[test]
+fn a_session_is_found_exactly_when_it_lives_and_its_user_is_active() {
+    for number in 0..STATES {
+        let state = State::generate(number);
+        let before = state.snapshot();
+        for digest in state.digests() {
+            let at = state.instants(&digest);
+            assert_holders(&state, &before, std::slice::from_ref(&digest), &at);
+        }
+    }
+    for_every_request(|case, _| {
+        let _ = ask(case.state, case.request).unwrap();
+        let (mut digests, at) = match case.request {
+            Request::End(end) => (vec![end.digest.clone()], end.stamp.at),
+            Request::Start(start) => (vec![start.digest.clone()], start.stamp.at),
+        };
+        if let Request::Start(SessionStart {
+            replaces: Some(old),
+            ..
+        }) = case.request
+        {
+            digests.push(old.digest.clone());
+        }
+        let at = at.unix_millis();
+        assert_holders(case.state, &case.after, &digests, &[at, at + LIFETIME]);
+    });
+}
+
+/// Contract point 4: the same change again, with new identifiers of its
+/// events, at a later instant.
+#[test]
+fn a_change_that_was_applied_is_asked_again() {
+    for_every_request(|case, ids| {
+        let _ = ask(case.state, case.request).unwrap();
+        if case.expected == ChangeOutcome::Applied {
+            repeat(case.state, case.request, &case.after, ids);
+        }
+    });
+}
+
+/// Contract point 5.
+#[test]
+fn a_text_that_changes_changes_nothing_when_it_is_run_alone() {
+    for_every_request(|case, _| {
+        let change = match case.request {
+            Request::End(end) => sql::session_end(end),
+            Request::Start(start) => sql::session_start(start),
+        };
+        assert_no_text_changes_alone(case.state, &change);
+    });
 }
 
 /// Contract point 4.
@@ -649,7 +715,17 @@ fn an_identifier_that_is_not_new_fails_the_batch_whatever_the_state_is() {
                 failed += 1;
             }
         }
-        // The two identifiers being one, for a user who is active.
+    }
+    assert!(failed > 1000, "{failed}");
+}
+
+/// Contract point 6, for the two identifiers of a sign-in being one.
+#[test]
+fn two_identifiers_of_one_change_that_are_the_same_fail_the_batch() {
+    let mut failed = 0;
+    for number in 0..STATES {
+        let state = State::generate(number);
+        let mut ids = Ids(0x100);
         for user in state.users.iter().filter(|user| user.active) {
             for digest in state.digests() {
                 let mut start = ids.start(user.id, NOW, Some(&digest));
@@ -659,7 +735,7 @@ fn an_identifier_that_is_not_new_fails_the_batch_whatever_the_state_is() {
             }
         }
     }
-    assert!(failed > 1000, "{failed}");
+    assert!(failed > 100, "{failed}");
 }
 
 /// Contract point 7.
