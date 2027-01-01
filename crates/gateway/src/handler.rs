@@ -658,7 +658,7 @@ where
         ..anonymous(locale)
     };
 
-    // 5. Which page. An address that is no page has no place of its own.
+    // 6. Which page. An address that is no page has no place of its own.
     let Some(route) = Route::parse(request.path) else {
         return Outcome::refused(&signed_in, ErrorKind::NotFound, UNMATCHED);
     };

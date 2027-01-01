@@ -256,11 +256,13 @@ fn serve_body<S>(
     body: &[u8],
 ) -> Handled
 where
-    S: Directory + AccountStore + EvidenceStore + DirectoryChanges,
+    S: Directory + AccountStore + EvidenceStore + DirectoryChanges + core::fmt::Debug,
 {
     let parts = parts(request);
     let request = PageRequest::from_parts(&parts);
-    match admit(config, &request, "ref-1") {
+    // What the store holds is the same after every request that is no `POST`.
+    let before = (request.method != Method::POST).then(|| format!("{store:?}"));
+    let handled = match admit(config, &request, "ref-1") {
         Admission::Refused(handled) => *handled,
         Admission::Read(read) => block_on(handle(config, store, read, now(), "ref-1")),
         Admission::Post(post) => block_on(handle_post(
@@ -272,13 +274,17 @@ where
             now(),
             post_reference(),
         )),
+    };
+    if let Some(before) = before {
+        assert_eq!(format!("{store:?}"), before, "{}", request.path);
     }
+    handled
 }
 
 /// Serves a request without a body.
 fn serve_with<S>(store: &S, config: &Config, request: http::request::Builder) -> Handled
 where
-    S: Directory + AccountStore + EvidenceStore + DirectoryChanges,
+    S: Directory + AccountStore + EvidenceStore + DirectoryChanges + core::fmt::Debug,
 {
     serve_body(store, config, request, b"")
 }

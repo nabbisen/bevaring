@@ -1,6 +1,6 @@
 //! Sign-in, and every other `POST`.
 
-use core::cell::RefCell;
+use core::cell::{Cell, RefCell};
 
 use bevaring_backend::ports::{ChangeStamp, Replacement, SessionEnd};
 use bevaring_core::access::TenantScope;
@@ -39,11 +39,14 @@ enum Answer {
     Unreadable,
 }
 
-/// A store that remembers the sign-ins it is asked to start.
+/// A store that remembers the sign-ins it is asked to start, and counts what
+/// is read of it as a directory.
+#[derive(Debug)]
 struct Watched {
     memory: MemoryStore,
     answer: Answer,
     asked: RefCell<Vec<SessionStart>>,
+    read: Cell<u32>,
 }
 
 impl Watched {
@@ -52,12 +55,14 @@ impl Watched {
             memory,
             answer,
             asked: RefCell::new(Vec::new()),
+            read: Cell::new(0),
         }
     }
 }
 
 impl Directory for Watched {
     async fn principal(&self, user: UserId) -> Result<Option<Principal>, PortError> {
+        self.read.set(self.read.get() + 1);
         self.memory.principal(user).await
     }
 
@@ -66,6 +71,7 @@ impl Directory for Watched {
         digest: &TokenDigest,
         at: Timestamp,
     ) -> Result<Option<UserId>, PortError> {
+        self.read.set(self.read.get() + 1);
         self.memory.session_user(digest, at).await
     }
 }
@@ -237,6 +243,24 @@ fn the_link_of_a_directory_that_cannot_answer_is_an_outage() {
     assert_eq!(texts(&handled, "main .reference"), ["Reference: ref-1"]);
     assert_eq!(handled.record.outcome, "unavailable");
     assert_eq!(handled.record.route, "/auth/development");
+}
+
+#[test]
+fn the_link_is_answered_at_a_loopback_host_and_a_configured_environment_only() {
+    for (config, host) in [
+        (config(MANAGER), "bevaring.example"),
+        (config(MANAGER), "192.0.2.10:8787"),
+        (config_without_sign_in("local"), "localhost:8787"),
+        (config_without_sign_in("production"), "localhost:8787"),
+    ] {
+        let uri = format!("http://{host}/auth/development?key={KEY}");
+        let handled = serve_with(&store(), &config, Request::get(&uri));
+        assert_eq!(handled.response.status(), StatusCode::FORBIDDEN, "{uri}");
+        assert_eq!(handled.record.outcome, "unauthenticated", "{uri}");
+        assert_eq!(handled.record.route, "unmatched", "{uri}");
+        assert!(texts(&handled, "main form").is_empty(), "{uri}");
+        assert!(!handled.response.body().contains(KEY), "{uri}");
+    }
 }
 
 #[test]
@@ -497,6 +521,41 @@ fn a_change_that_may_or_may_not_have_happened_sets_no_cookie() {
         assert!(handled.record.detail.is_some(), "{case}");
         assert_eq!(store.asked.borrow().len(), 1, "{case}");
     }
+}
+
+#[test]
+fn sign_in_reads_nothing_of_the_directory_before_or_after_its_change() {
+    for (answer, user) in [
+        (Answer::AsMemory, MANAGER),
+        (Answer::AsMemory, 0xdead),
+        (Answer::ApplyThenFail, MANAGER),
+        (Answer::Unreadable, MANAGER),
+    ] {
+        let store = Watched::new(store(), answer);
+        serve_post(
+            &store,
+            &config(user),
+            signed_in_as(CSM, form_post(SIGN_IN)),
+            &key_form(),
+        );
+        let case = format!("{answer:?} {user:#x}");
+        assert_eq!(store.asked.borrow().len(), 1, "{case}");
+        assert_eq!(store.read.get(), 0, "{case}");
+    }
+}
+
+#[test]
+fn a_sign_in_of_a_directory_that_cannot_answer_has_an_unknown_outcome() {
+    let mut store = store();
+    store.set_unavailable(true);
+    let handled = serve_body(&store, &config(MANAGER), form_post(SIGN_IN), &key_form());
+    assert_refused(
+        &handled,
+        503,
+        "unconfirmed",
+        "/auth/development",
+        "failing directory",
+    );
 }
 
 // --- the order of the checks -------------------------------------------------
@@ -857,12 +916,19 @@ fn no_get_or_head_request_changes_anything() {
     }
 }
 
-/// A store that can be read and has no port that changes anything.
-struct ReadingOnly(MemoryStore);
+/// A store that can be read and has no port that changes anything. Its
+/// directory may hold a record of a user that cannot be read.
+struct ReadingOnly {
+    memory: MemoryStore,
+    unreadable_user: bool,
+}
 
 impl Directory for ReadingOnly {
     async fn principal(&self, user: UserId) -> Result<Option<Principal>, PortError> {
-        self.0.principal(user).await
+        if self.unreadable_user {
+            return Err(PortError::InvalidRecord("an unknown status".to_owned()));
+        }
+        self.memory.principal(user).await
     }
 
     async fn session_user(
@@ -870,13 +936,13 @@ impl Directory for ReadingOnly {
         digest: &TokenDigest,
         at: Timestamp,
     ) -> Result<Option<UserId>, PortError> {
-        self.0.session_user(digest, at).await
+        self.memory.session_user(digest, at).await
     }
 }
 
 impl AccountStore for ReadingOnly {
     async fn list(&self, scope: &TenantScope) -> Result<Vec<Account>, PortError> {
-        self.0.list(scope).await
+        self.memory.list(scope).await
     }
 
     async fn find(
@@ -884,13 +950,13 @@ impl AccountStore for ReadingOnly {
         scope: &TenantScope,
         account: AccountId,
     ) -> Result<Option<Account>, PortError> {
-        self.0.find(scope, account).await
+        self.memory.find(scope, account).await
     }
 }
 
 impl EvidenceStore for ReadingOnly {
     async fn sources(&self, scope: &TenantScope) -> Result<Vec<Source>, PortError> {
-        self.0.sources(scope).await
+        self.memory.sources(scope).await
     }
 
     async fn high_priority_tickets(
@@ -898,7 +964,7 @@ impl EvidenceStore for ReadingOnly {
         scope: &TenantScope,
         since: Timestamp,
     ) -> Result<Vec<SupportTicket>, PortError> {
-        self.0.high_priority_tickets(scope, since).await
+        self.memory.high_priority_tickets(scope, since).await
     }
 
     async fn high_priority_tickets_of(
@@ -907,7 +973,9 @@ impl EvidenceStore for ReadingOnly {
         account: AccountId,
         since: Timestamp,
     ) -> Result<Vec<SupportTicket>, PortError> {
-        self.0.high_priority_tickets_of(scope, account, since).await
+        self.memory
+            .high_priority_tickets_of(scope, account, since)
+            .await
     }
 
     async fn touchpoints_of(
@@ -916,17 +984,20 @@ impl EvidenceStore for ReadingOnly {
         account: AccountId,
         limit: u32,
     ) -> Result<Vec<Touchpoint>, PortError> {
-        self.0.touchpoints_of(scope, account, limit).await
+        self.memory.touchpoints_of(scope, account, limit).await
     }
 
     async fn unlinked_ticket_count(&self, scope: &TenantScope) -> Result<u32, PortError> {
-        self.0.unlinked_ticket_count(scope).await
+        self.memory.unlinked_ticket_count(scope).await
     }
 }
 
 #[test]
 fn a_store_that_cannot_change_anything_answers_get_and_head() {
-    let store = ReadingOnly(store());
+    let store = ReadingOnly {
+        memory: store(),
+        unreadable_user: false,
+    };
     let config = config(MANAGER);
     for uri in [
         format!("http://localhost:8787/auth/development?key={KEY}"),
@@ -942,4 +1013,23 @@ fn a_store_that_cannot_change_anything_answers_get_and_head() {
         let handled = block_on(handle(&config, &store, read, now(), "ref-1"));
         assert_eq!(handled.response.status(), StatusCode::OK, "{uri}");
     }
+}
+
+#[test]
+fn the_link_of_a_record_that_cannot_be_read_is_an_error() {
+    let store = ReadingOnly {
+        memory: store(),
+        unreadable_user: true,
+    };
+    let config = config(MANAGER);
+    let parts = parts(Request::get(format!("{SIGN_IN}?key={KEY}")));
+    let request = PageRequest::from_parts(&parts);
+    let Admission::Read(read) = admit(&config, &request, "ref-1") else {
+        panic!("a GET is not admitted as one");
+    };
+    let handled = block_on(handle(&config, &store, read, now(), "ref-1"));
+    assert_eq!(handled.response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(handled.record.outcome, "error");
+    assert_eq!(handled.record.route, "/auth/development");
+    assert_eq!(texts(&handled, "main .reference"), ["Reference: ref-1"]);
 }

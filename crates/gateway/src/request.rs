@@ -57,7 +57,9 @@ pub struct PageRequest<'a> {
     /// or from none: `Sec-Fetch-Site` with any value but `same-origin`, or
     /// more than one such field.
     pub cross_site: bool,
-    /// Whether the one `Content-Type` field names the body of a form.
+    /// Whether `Content-Type` names the body of a form, by the value up to its
+    /// first `;`. The runtime hands over repeated fields as one, joined with
+    /// `, `: a second field behind a parameter is therefore not seen.
     pub form_content: bool,
     /// How long the request says its body is.
     pub stated_length: StatedLength,

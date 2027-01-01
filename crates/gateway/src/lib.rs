@@ -19,8 +19,10 @@
 //! 4. authenticate: find out who is asking, or refuse. The one address
 //!    that is answered before anybody is signed in is the address of
 //!    sign-in itself, and only to a request that presents the key;
-//! 5. route: parse the path into a typed [`route::Route`], or refuse;
-//! 6. refuse a method the address does not accept;
+//! 5. for a `POST` of a signed-in person: the anti-forgery token, which
+//!    comes with the forms of signed-in pages; there are none yet;
+//! 6. route: parse the path into a typed [`route::Route`], or refuse, and
+//!    refuse a method the address does not accept;
 //! 7. authorize: turn the tenant in the path into a `TenantScope`, which
 //!    only a member of the tenant gets;
 //! 8. for a `POST`, read the fields of the form;

@@ -164,7 +164,8 @@ impl DevelopmentKey {
         secret::same(&self.0, presented)
     }
 
-    /// The key as text, for the cookie that carries it.
+    /// The key as text: for the form of sign-in, and for the digests of session
+    /// tokens.
     #[must_use]
     pub fn expose(&self) -> &str {
         &self.0
