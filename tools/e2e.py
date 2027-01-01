@@ -1898,7 +1898,10 @@ def check_sessions_end(report: Report, seeded_ms: int) -> None:
 
 
 def check_failing_change(report: Report, seeded_ms: int) -> None:
-    """A batch whose last insert fails leaves nothing behind, and signs nobody in."""
+    """A batch that fails at the insert of the session leaves nothing behind.
+
+    The event of the sign-in is inserted before it, and is not kept.
+    """
     report.context = "a change that fails"
     dev.migrate(STATE_REFUSING)
     dev.seed(STATE_REFUSING, seeded_ms)
