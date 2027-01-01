@@ -33,12 +33,25 @@ part reads `/proc` and needs Linux, like the project's other tools.
 
 One of its databases holds data that was seeded five days ago: a result
 must say the same then, with a warning, because no new data arrived.
+
+What signing in leaves behind, and what a refused request leaves behind, is
+read from the local database itself, while the server that serves it runs and
+is asked nothing: the database is in write-ahead mode, which lets another
+process read it. The check of an expired session changes two times of one row
+there, and the check of a change that fails plants a trigger in a database of
+its own.
+
+The local runtime hands a client the answer to a request that it was answered
+without reading its body only once the whole stated body has arrived. So
+every request here sends the body it states.
 """
 
 from __future__ import annotations
 
 import contextlib
 import errno
+import hashlib
+import hmac
 import http.client
 import json
 import os
@@ -47,6 +60,7 @@ import select
 import shutil
 import signal
 import socket
+import sqlite3
 import stat
 import struct
 import subprocess
@@ -70,6 +84,8 @@ STATE = WORK / "state"
 STATE_AGED = WORK / "state-aged"
 # A database without a schema: every statement fails.
 STATE_EMPTY = WORK / "state-empty"
+# A database that refuses every new session.
+STATE_REFUSING = WORK / "state-refusing"
 AGED_DAYS = 5
 # Where the runtime's tool would write a log file of its own, if the
 # project's tools did not switch that off.
@@ -158,6 +174,13 @@ MISSING_ACCOUNT = demo.uid(demo.ACCOUNT, 0xFFF)
 FORM_CONTENT = "application/x-www-form-urlencoded"
 # A session token as a cookie writes it, and the cookies of sign-in.
 TOKEN_COOKIE = re.compile(r"bevaring_session(?:_\d+)?=([0-9a-f]{64})")
+# What the gate computes the digest of a token from, before the token.
+DIGEST_CONTEXT = b"bevaring.session.v1\0"
+SESSION_LIFETIME_MS = 12 * 3_600_000
+# How far the clock of the Worker may be from the clock of this check.
+CLOCK_MARGIN_MS = 5_000
+# The largest body the server reads.
+BODY_LIMIT = 16_384
 
 # The notice of the environment as it is read, by the language of the page:
 # its title, what stands between the two sentences, and the sentence. The
@@ -317,6 +340,73 @@ def free_port() -> int:
     with socket.socket() as probe:
         probe.bind((dev.LOOPBACK, 0))
         return probe.getsockname()[1]
+
+
+def database_file(state: Path) -> Path:
+    """The file of the local database that is kept under `state`."""
+    files = [path for path in (state / "v3" / "d1").rglob("*.sqlite") if path.name != "metadata.sqlite"]
+    if len(files) != 1:
+        raise RuntimeError(f"one database file was expected under {state}, found {len(files)}")
+    return files[0]
+
+
+Database = dict[str, list[dict]]
+
+
+def read_database(state: Path) -> Database:
+    """Every row of every table of a local database, as one snapshot.
+
+    The tables of the runtime itself are left out.
+    """
+    connection = sqlite3.connect(f"{database_file(state).as_uri()}?mode=ro", uri=True, timeout=10, isolation_level=None)
+    try:
+        connection.row_factory = sqlite3.Row
+        connection.execute("BEGIN")
+        tables = connection.execute(
+            "SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT GLOB 'sqlite_*' AND name NOT GLOB '_cf_*' ORDER BY name"
+        ).fetchall()
+        return {row["name"]: sorted((dict(found) for found in connection.execute(f'SELECT * FROM "{row["name"]}"')), key=repr) for row in tables}
+    finally:
+        connection.close()
+
+
+def change_database(state: Path, statement: str, parameters: tuple = ()) -> int:
+    """Runs one statement on a local database of this check. The number of rows it changed."""
+    connection = sqlite3.connect(database_file(state), timeout=10)
+    try:
+        with connection:
+            return connection.execute(statement, parameters).rowcount
+    finally:
+        connection.close()
+
+
+def new_rows(before: Database, after: Database, table: str) -> list[dict]:
+    """The rows of a table that are in `after` and not in `before`: new ones, and changed ones."""
+    return [row for row in after.get(table, []) if row not in before.get(table, [])]
+
+
+def holds(database: Database, token: str) -> bool:
+    """Whether a column of a table holds a session token, as text or as its bytes."""
+    as_bytes = bytes.fromhex(token)
+    for rows in database.values():
+        for row in rows:
+            for value in row.values():
+                if isinstance(value, bytes) and (as_bytes in value or token.encode() in value):
+                    return True
+                if isinstance(value, str) and token in value.lower():
+                    return True
+    return False
+
+
+def token_digest(key: str, token: str) -> str:
+    """The digest the session of a token is kept under: computed here, and not asked of the Worker."""
+    return hmac.new(key.encode(), DIGEST_CONTEXT + bytes.fromhex(token), hashlib.sha256).hexdigest()
+
+
+def filled(key: str, length: int) -> bytes:
+    """A form of exactly `length` bytes: the key, and a second field that fills the rest."""
+    head = f"key={key}&x=".encode()
+    return head + b"a" * (length - len(head))
 
 
 @contextlib.contextmanager
@@ -565,6 +655,46 @@ class Server:
         }
         kept = {name: value for name, value in sent.items() if value is not None}
         return self.request("POST", path, kept, signed_in=signed_in, body=body)
+
+    def post_with_fields(self, path: str, fields: list[tuple[str, str]], body: bytes) -> Response:
+        """Sends a `POST` with the cookie of the browser and exactly these header fields.
+
+        A field may stand twice, which a mapping of fields cannot say.
+        """
+        connection = http.client.HTTPConnection(dev.LOOPBACK, self.port, timeout=30)
+        try:
+            connection.putrequest("POST", path, skip_host=True, skip_accept_encoding=True)
+            cookie = [("Cookie", self.cookie)] if self.cookie is not None else []
+            for name, value in [("Host", self.host), *cookie, *fields, ("Content-Length", str(len(body)))]:
+                connection.putheader(name, value)
+            connection.endheaders(body)
+            return self.counted(read_response(connection.getresponse()), f"POST {path}")
+        finally:
+            connection.close()
+
+    def post_in_chunks(self, path: str, body: bytes, *, ended: bool = True) -> Response | None:
+        """Sends a form in chunks, with no stated length.
+
+        `ended=False` leaves the body open: the chunk that ends it is never
+        sent. None: no answer arrived while it was open.
+        """
+        head = (
+            f"POST {path} HTTP/1.1\r\nHost: {self.host}\r\nContent-Type: {FORM_CONTENT}\r\n"
+            "Sec-Fetch-Site: same-origin\r\nTransfer-Encoding: chunked\r\n\r\n"
+        ).encode()
+        with socket.create_connection((dev.LOOPBACK, self.port), timeout=30) as connection:
+            connection.sendall(head)
+            for at in range(0, len(body), 4096):
+                chunk = body[at : at + 4096]
+                connection.sendall(b"%x\r\n%s\r\n" % (len(chunk), chunk))
+            if ended:
+                connection.sendall(b"0\r\n\r\n")
+            answer = http.client.HTTPResponse(connection)
+            try:
+                answer.begin()
+                return self.counted(read_response(answer), f"POST {path}")
+            except TimeoutError:
+                return None
 
     @property
     def key_form(self) -> bytes:
@@ -1309,6 +1439,7 @@ def as_manager_days_later(server: Server, report: Report) -> None:
 def as_inactive(server: Server, report: Report) -> None:
     # The key is right, and the user it stands for is not active: the link
     # says so and offers nothing, and a form with the key starts nothing.
+    before = read_database(server.state)
     offered = server.get(server.sign_in_path, signed_in=False)
     report.equal(offered.status, 403, "the link: status")
     check_page_headers(report, offered, "the link")
@@ -1328,6 +1459,7 @@ def as_inactive(server: Server, report: Report) -> None:
         report.lacks(refused.text, "Sorano", path)
         report.lacks(refused.text, "Taro", path)
         report.lacks(refused.text, "not an active user", path)
+    report.check(read_database(server.state) == before, "the database is what it was")
 
 
 def as_nobody(server: Server, report: Report) -> None:
@@ -1463,6 +1595,336 @@ def failure_record(server: Server, report: Report) -> None:
         # The page shows nothing of the reason.
         for word in [part for part in re.split(r"[^A-Za-z_]+", detail) if len(part) > 5]:
             report.lacks(server.seen.get("page") or "", word, f"start page: the reason ({word}) is not shown")
+
+
+def read_every_page(server: Server) -> int:
+    """Reads every page the browser of this user can reach from the start page, and counts them."""
+    waiting, read = ["/"], set()
+    while waiting:
+        path = waiting.pop()
+        if path in read:
+            continue
+        read.add(path)
+        page = server.get(path)
+        for link in re.findall(r'<a\b[^>]*\bhref="(/[^"]*)"', page.body):
+            waiting.append(link.replace("&amp;", "&"))
+    return len(read)
+
+
+def check_reading_changes_nothing(server: Server, report: Report) -> None:
+    before = read_database(server.state)
+    read = read_every_page(server)
+    report.check(read >= 3, f"reading: every page the user can reach was read, {read} addresses")
+    after = read_database(server.state)
+    report.check(after == before, "reading: the database is what it was before every page was read")
+    for token in server.tokens:
+        report.check(not holds(after, token), "reading: no column of any table holds a session token")
+
+
+def main_region(page: Response) -> str:
+    found = re.search(r"<main\b[^>]*>(.*)</main>", page.body, re.DOTALL)
+    return text_of(found.group(1)) if found else ""
+
+
+def check_offer(server: Server, report: Report) -> None:
+    """The page of the sign-in link: what it says, what its form holds, and that opening it changes nothing."""
+    before = read_database(server.state)
+    link = server.sign_in_path
+    in_japanese = f"{dev.SIGN_IN_PATH}?key={server.key}&lang=ja"
+    for path, language, main in (
+        (link, "en", "Sign in to this demonstration You will be signed in as Mika Sato. Sign in"),
+        (in_japanese, "ja", "このデモ環境にサインイン Mika Sato としてサインインします。 サインイン"),
+    ):
+        what = f"the offer in {language}"
+        page = server.get(path)
+        report.equal(page.status, 200, f"{what}: status")
+        check_page_headers(report, page, what)
+        report.equal(page.headers.get("content-language"), language, f"{what}: language")
+        report.equal(main_region(page), main, f"{what}: its main region")
+        report.equal(
+            forms_of(page.body),
+            [
+                (
+                    {"method": "post", "action": dev.SIGN_IN_PATH},
+                    [("input", {"type": "hidden", "name": "key", "value": server.key}), ("button", {"type": "submit"})],
+                )
+            ],
+            f"{what}: its one form",
+        )
+        languages = [link.replace("&amp;", "&") for link in re.findall(r'href="(/auth/development[^"]*)"', page.body)]
+        report.equal(languages, [f"{dev.SIGN_IN_PATH}?key={server.key}&lang=en", in_japanese], f"{what}: the language links keep the key")
+        report.lacks(page.headers.get("set-cookie", ""), "bevaring_session", f"{what}: no cookie of a session")
+    report.check(read_database(server.state) == before, "the offer: the database is what it was")
+
+
+def as_signing_in(server: Server, report: Report) -> None:
+    """Signing in: what it leaves in the database, and what ends a session without signing out."""
+    check_offer(server, report)
+    user = demo.MIKA
+
+    # The form of the page signs in: one session more, and one event.
+    before = read_database(server.state)
+    asked_from = time.time_ns() // 1_000_000
+    server.sign_in(report)
+    asked_to = time.time_ns() // 1_000_000
+    first = server.cookie
+    first_token = server.token
+    report.lacks(first or "", server.key, "the cookie holds no key")
+    report.contains(server.get("/").text, "Signed in as Mika Sato", "the start page names the person")
+    after = read_database(server.state)
+    sessions = new_rows(before, after, "session")
+    report.equal(len(sessions), 1, "one session more")
+    session = sessions[0] if sessions else {}
+    report.equal(session.get("user_id"), user, "the session: its user")
+    report.equal(session.get("sign_in_method"), "development", "the session: its method")
+    report.equal((session.get("expires_at") or 0) - (session.get("started_at") or 0), SESSION_LIFETIME_MS, "the session: twelve hours from its start")
+    report.check(
+        asked_from - CLOCK_MARGIN_MS <= (session.get("started_at") or 0) <= asked_to + CLOCK_MARGIN_MS,
+        "the session: it started when it was asked for",
+    )
+    report.equal((session.get("ended_at"), session.get("end_reason")), (None, None), "the session: not ended")
+    report.equal(session.get("token_digest"), token_digest(server.key, first_token), "the session: the digest of the token, computed here")
+    events = new_rows(before, after, "directory_audit_event")
+    report.equal(len(events), 1, "one event more")
+    event = events[0] if events else {}
+    report.equal(
+        (event.get("event_type"), event.get("actor_user_id"), event.get("target_id"), event.get("detail")),
+        ("session.started", user, session.get("session_id"), '{"method":"development"}'),
+        "the event: its type, actor, target and detail",
+    )
+    # The references of the events are compared with the records of the
+    # requests once the server has stopped and its log is complete.
+    references = [[event.get("request_reference")]]
+
+    # Signing in again with the cookie replaces the session.
+    before = after
+    server.sign_in(report)
+    second = server.cookie
+    after = read_database(server.state)
+    ended = [row for row in new_rows(before, after, "session") if row["session_id"] == session.get("session_id")]
+    report.equal([row["end_reason"] for row in ended], ["replaced"], "signing in again: the first session is ended as replaced")
+    living = [row for row in new_rows(before, after, "session") if row["session_id"] != session.get("session_id")]
+    report.equal([row["ended_at"] for row in living], [None], "signing in again: one session more lives")
+    events = new_rows(before, after, "directory_audit_event")
+    report.equal(
+        sorted((row["event_type"], row["target_id"], row["detail"]) for row in events),
+        sorted(
+            [
+                ("session.ended", session.get("session_id"), '{"reason":"replaced"}'),
+                ("session.started", living[0]["session_id"] if living else None, '{"method":"development"}'),
+            ]
+        ),
+        "signing in again: two events more",
+    )
+    references.append(sorted(row["request_reference"] for row in events))
+    server.seen["references"] = json.dumps(references)
+    report.equal(server.get("/", {"Cookie": first or ""}, signed_in=False).status, 403, "the first cookie opens nothing")
+    report.equal(server.get("/", {"Cookie": second or ""}, signed_in=False).status, 200, "the second cookie opens the pages")
+
+    # A session that has expired opens nothing: its start and its expiry are
+    # moved into the past, together, while another session stays.
+    server.cookie = None
+    server.sign_in(report)
+    other = server.cookie
+    report.equal(server.get("/", {"Cookie": second or ""}, signed_in=False).status, 200, "two browsers are signed in")
+    moved = change_database(
+        server.state,
+        "UPDATE session SET started_at = started_at - ?1, expires_at = expires_at - ?1 WHERE token_digest = ?2",
+        (SESSION_LIFETIME_MS + 3_600_000, token_digest(server.key, (second or "").partition("=")[2])),
+    )
+    report.equal(moved, 1, "one session is moved into the past")
+    report.equal(server.get("/", {"Cookie": second or ""}, signed_in=False).status, 403, "the expired session opens nothing")
+    report.equal(server.get("/", {"Cookie": other or ""}, signed_in=False).status, 200, "the session that was not moved still opens the pages")
+
+    # The cookie of one port is not read at another port.
+    for name in (f"bevaring_session_{server.port + 1}", "bevaring_session"):
+        answer = server.get("/", {"Cookie": f"{name}={server.token}"}, signed_in=False)
+        report.equal(answer.status, 403, f"a living token under the name {name.rstrip('0123456789')}")
+
+    # The token is in the cookie and nowhere else.
+    database = read_database(server.state)
+    report.equal(len(server.tokens), 3, "three tokens were set")
+    for token in server.tokens:
+        report.check(not holds(database, token), "no column of any table holds a session token")
+    # And what the search would find, it finds.
+    digest = token_digest(server.key, server.token)
+    report.check(holds(database, digest), "the search of the columns finds a value that is there")
+
+
+def signing_in_records(server: Server, report: Report) -> None:
+    """The reference of each event of a sign-in is that of the record of its request."""
+    signed_in = [record.get("reference") for record in server.log_records() if record.get("outcome") == "signed_in"]
+    expected = json.loads(server.seen.get("references") or "[]")
+    report.equal(len(signed_in), 3, "log: three sign-ins are recorded")
+    report.equal(
+        expected,
+        [[reference] * len(events) for reference, events in zip(signed_in, expected)],
+        "log: each event names the request of its sign-in",
+    )
+    report.equal(len(expected), 2, "log: the events of two sign-ins were read")
+
+
+def as_refused(server: Server, report: Report) -> None:
+    """Every refusal of a request, each with its record, and none changes the database."""
+    server.sign_in(report)
+    # What each request from here on leaves as its record.
+    expected: list[tuple[str, int, str, str]] = []
+    before = read_database(server.state)
+
+    def answered(what: str, answer: Response | None, method: str, status: int, outcome: str, route: str, allow: str | None = None) -> None:
+        expected.append((method, status, outcome, route))
+        if answer is None:
+            report.check(False, f"{what}: no answer")
+            return
+        report.equal(answer.status, status, what)
+        check_page_headers(report, answer, what)
+        report.equal(answer.headers.get("allow"), allow, f"{what}: Allow")
+        report.check("set-cookie" not in answer.headers and "location" not in answer.headers, f"{what}: no cookie and no way on")
+        report.check(read_database(server.state) == before, f"{what}: the database is what it was")
+
+    sign_in, nothing = dev.SIGN_IN_PATH, "unmatched"
+    # A method that is none of the three.
+    for method in ("PUT", "DELETE", "PATCH", "OPTIONS"):
+        answered(method, server.request(method, "/"), "OTHER", 405, "method_not_allowed", nothing, "GET, HEAD, POST")
+
+    # A request that a browser says comes from another origin.
+    form = ("Content-Type", FORM_CONTENT)
+    for what, values in (
+        ("same-site", ["same-site"]),
+        ("cross-site", ["cross-site"]),
+        ("none", ["none"]),
+        ("an empty value", [""]),
+        ("the field twice", ["same-origin", "same-origin"]),
+    ):
+        fields = [form, *(("Sec-Fetch-Site", value) for value in values)]
+        answered(f"Sec-Fetch-Site: {what}", server.post_with_fields(sign_in, fields, server.key_form), "POST", 403, "cross_site", nothing)
+
+    # A body that is not named as a form.
+    for kind in ("text/plain", "multipart/form-data; boundary=x", "application/json", None):
+        answer = server.post(sign_in, server.key_form, {"Content-Type": kind})
+        answered(f"a body of the kind {kind}", answer, "POST", 415, "unsupported_media_type", nothing)
+
+    # A body over the limit: by the stated length, and by the count.
+    over = filled(server.key, BODY_LIMIT + 1)
+    wrong = "x" * len(server.key)
+    answered("a stated length over the limit", server.post(sign_in, over), "POST", 413, "too_large", nothing)
+    answered("chunks over the limit", server.post_in_chunks(sign_in, over), "POST", 413, "too_large", nothing)
+    answered("a body over the limit that is not ended", server.post_in_chunks(sign_in, over, ended=False), "POST", 413, "too_large", nothing)
+    # A form of exactly the limit is read, whether its length is stated or
+    # it comes in chunks.
+    for key, status, outcome, route in ((wrong, 403, "unauthenticated", nothing), (server.key, 400, "bad_request", sign_in)):
+        which = "the key" if key == server.key else "a wrong key"
+        stated = server.post(sign_in, filled(key, BODY_LIMIT), signed_in=False)
+        answered(f"a form of the limit with its length, with {which}", stated, "POST", status, outcome, route)
+        chunked = server.post_in_chunks(sign_in, filled(key, BODY_LIMIT))
+        answered(f"a form of the limit in chunks, with {which}", chunked, "POST", status, outcome, route)
+    for key in (wrong, server.key):
+        answered("one byte more", server.post(sign_in, filled(key, BODY_LIMIT + 1), signed_in=False), "POST", 413, "too_large", nothing)
+
+    # A body that is no form, one for each rule. A reader that repaired what
+    # it cannot read would answer each of them as nobody, with 403.
+    for body in (b"a", b"a=b=c", b"a=1&&b=2", b"=1", b"a=%4", b"a=%ff", b"a=1&a=2"):
+        answered(f"no form: {body!r}", server.post(sign_in, body, signed_in=False), "POST", 400, "bad_request", nothing)
+
+    # The form of sign-in, as nobody.
+    for what, path, body in (
+        ("without the key", sign_in, b"x=1"),
+        ("with a wrong key", sign_in, urlencode({"key": wrong}).encode()),
+        ("with the key in the address only", f"{sign_in}?key={server.key}", b""),
+    ):
+        answered(f"the form {what}", server.post(path, body, signed_in=False), "POST", 403, "unauthenticated", nothing)
+    second_field = server.key_form + b"&x=1"
+    answered("the key and a second field", server.post(sign_in, second_field, signed_in=False), "POST", 400, "bad_request", sign_in)
+
+    # A form sent to a page, to no page, and to the address of sign-in
+    # without the key.
+    for path, status, outcome, route, allow in (
+        (accounts_path("sorano"), 405, "method_not_allowed", "/t/{tenant}/accounts", "GET, HEAD"),
+        ("/nothing", 404, "not_found", nothing, None),
+        (sign_in, 404, "not_found", nothing, None),
+    ):
+        answered(f"a form to {path}, signed in", server.post(path, b""), "POST", status, outcome, route, allow)
+        answered(f"a form to {path}, as nobody", server.post(path, b"", signed_in=False), "POST", 403, "unauthenticated", nothing)
+
+    # From the same origin, and from a client that says nothing of origins,
+    # the form signs in. Each replaces the session of the cookie.
+    for what, site in (("same-origin", "same-origin"), ("without the field", None)):
+        answer = server.post(sign_in, server.key_form, {"Sec-Fetch-Site": site})
+        expected.append(("POST", 303, "signed_in", sign_in))
+        report.equal(answer.status, 303, f"Sec-Fetch-Site {what}: signs in")
+        server.cookie = answer.headers.get("set-cookie", "").split(";")[0] or server.cookie
+        report.equal(server.get("/").status, 200, f"Sec-Fetch-Site {what}: the cookie opens the pages")
+        expected.append(("GET", 200, "ok", "/"))
+    server.seen["expected"] = json.dumps(expected)
+
+
+def refusal_records(server: Server, report: Report) -> None:
+    """Each request left one record, in its order, with its status, label and route."""
+    expected = [tuple(entry) for entry in json.loads(server.seen.get("expected") or "[]")]
+    records = server.log_records()
+    # Before them: the server asking itself, the page of the link and the
+    # sign-in. After them: the last request.
+    recorded = [(record.get("method"), record.get("status"), record.get("outcome"), record.get("route")) for record in records[3:-1]]
+    report.check(len(expected) > 40, f"log: {len(expected)} requests are expected")
+    report.equal(len(recorded), len(expected), "log: one record for each request")
+    for at, (one, other) in enumerate(zip(recorded, expected)):
+        report.equal(one, other, f"log: record {at} of the refusals")
+
+
+def check_sessions_end(report: Report, seeded_ms: int) -> None:
+    """What ends a session without signing out: loading the data again, and the next run."""
+    report.context = "reloading the data"
+    with Server("reload", "manager", STATE, seeded_ms) as server:
+        server.sign_in(report)
+        report.equal(server.get("/").status, 200, "signed in")
+        dev.seed(STATE, seeded_ms)
+        report.equal(server.get("/").status, 403, "after the data is loaded again, the cookie opens nothing")
+        server.cookie = None
+        server.sign_in(report)
+        report.equal(server.get("/").status, 200, "signing in again works")
+        token, key = server.token, server.key
+    check_records(server, report)
+
+    report.context = "the next run"
+    with Server("next-run", "manager", STATE, seeded_ms) as server:
+        kept = [row for row in read_database(STATE)["session"] if row["token_digest"] == token_digest(key, token)]
+        report.equal([row["ended_at"] for row in kept], [None], "the session of the run before is kept, and has not ended")
+        server.cookie = f"{server.cookie_name}={token}"
+        report.equal(server.get("/").status, 403, "the cookie of one run opens nothing in the next")
+        server.cookie = None
+        server.sign_in(report)
+        report.equal(server.get("/").status, 200, "signing in works in the next run")
+    check_records(server, report)
+
+
+def check_failing_change(report: Report, seeded_ms: int) -> None:
+    """A batch whose last insert fails leaves nothing behind, and signs nobody in."""
+    report.context = "a change that fails"
+    dev.migrate(STATE_REFUSING)
+    dev.seed(STATE_REFUSING, seeded_ms)
+    change_database(
+        STATE_REFUSING,
+        "CREATE TRIGGER e2e_refuses_sessions BEFORE INSERT ON session BEGIN SELECT RAISE(ABORT, 'the gate refuses every session'); END",
+    )
+    with Server("refusing", "manager", STATE_REFUSING, seeded_ms) as server:
+        before = read_database(STATE_REFUSING)
+        report.equal(server.get(server.sign_in_path).status, 200, "the page of the link")
+        answer = server.post(dev.SIGN_IN_PATH, server.key_form)
+        report.equal(answer.status, 503, "the form: status")
+        check_page_headers(report, answer, "the form")
+        report.contains(answer.text, "Temporarily unavailable", "the form")
+        report.contains(answer.text, "Reference: ", "the form")
+        report.check("set-cookie" not in answer.headers and "location" not in answer.headers, "the form: no cookie and no way on")
+        after = read_database(STATE_REFUSING)
+        report.equal(after["directory_audit_event"], [], "the audit record is empty: the event of the batch is not there")
+        report.check(after == before, "the database is what it was")
+    check_records(server, report, with_reason=True)
+    failed = [record for record in server.log_records() if record.get("status") == 503]
+    report.equal([(record.get("outcome"), record.get("route")) for record in failed], [("unconfirmed", dev.SIGN_IN_PATH)], "log: the record of the failure")
+    for record in failed:
+        # The reason is the one the database gave: the trigger was reached.
+        report.contains(record.get("detail", ""), "the gate refuses every session", "log: the reason")
+        report.contains(record.get("detail", ""), "session_start", "log: the change is named")
 
 
 def check_records(server: Server, report: Report, *, with_reason: bool = False) -> None:
@@ -1832,6 +2294,8 @@ class Run:
 
 
 RUNS = [
+    Run("sign-in", "manager", as_signing_in, signs_in=False, afterwards=signing_in_records),
+    Run("refusals", "manager", as_refused, signs_in=False, afterwards=refusal_records),
     Run("manager", "manager", as_manager, afterwards=check_outcomes),
     Run("csm", "csm", as_csm),
     Run("viewer", "viewer", as_viewer),
@@ -1881,14 +2345,21 @@ def main() -> int:
                 if run.signs_in:
                     server.sign_in(report)
                 run.scenario(server, report)
+                if run.signs_in:
+                    check_reading_changes_nothing(server, report)
             read_for_notice += server.read_for_notice
             # The server was stopped when its log held what it wrote about
             # its last request, or after the time it was given for that.
             check_records(server, report, with_reason=run.with_reason)
             if run.afterwards is not None:
                 run.afterwards(server, report)
-        except (RuntimeError, OSError, http.client.HTTPException) as error:
+        except (RuntimeError, OSError, sqlite3.Error, http.client.HTTPException) as error:
             report.failures.append(f"[{run.label}] {error}")
+    for part in (check_sessions_end, check_failing_change):
+        try:
+            part(report, now_ms)
+        except (RuntimeError, OSError, sqlite3.Error, http.client.HTTPException) as error:
+            report.failures.append(f"[{report.context}] {error}")
     for part in (check_variables_file, check_tool):
         try:
             part(report)
@@ -1911,7 +2382,7 @@ def main() -> int:
     for failure in report.failures:
         print(f"e2e: FAILED {failure}")
     print(
-        f"e2e: {report.checks} checks in {len(RUNS)} runs and {tool_runs} runs of the tool in "
+        f"e2e: {report.checks} checks in {len(RUNS) + 3} runs and {tool_runs} runs of the tool in "
         f"{time.monotonic() - started:.0f} s, {len(report.failures)} failed; "
         f"{read_for_notice} pages read for the notice of the environment",
         flush=True,
