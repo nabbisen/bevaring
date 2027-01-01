@@ -5,9 +5,17 @@
 
 use core::fmt;
 use core::str::FromStr;
+use core::time::Duration;
 
 #[cfg(test)]
 mod tests;
+
+/// How long a session lives from the instant it starts: twelve hours.
+///
+/// That is a working day without signing in twice, and an end by the next
+/// morning for a session that was forgotten. The server holds the lifetime;
+/// the cookie of a session states none.
+pub const SESSION_LIFETIME: Duration = Duration::from_secs(12 * 60 * 60);
 
 /// The reason a text is not a token digest.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]

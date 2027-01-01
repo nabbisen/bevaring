@@ -1,4 +1,5 @@
 use super::*;
+use crate::time::Timestamp;
 
 const DIGEST: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
@@ -41,6 +42,15 @@ fn every_other_text_is_refused() {
             "{text:?}"
         );
     }
+}
+
+#[test]
+fn a_session_lives_twelve_hours() {
+    let start = Timestamp::parse_rfc3339("2026-12-29T09:30:00Z").unwrap();
+    assert_eq!(
+        start.plus(SESSION_LIFETIME),
+        Timestamp::parse_rfc3339("2026-12-29T21:30:00Z").unwrap()
+    );
 }
 
 #[test]

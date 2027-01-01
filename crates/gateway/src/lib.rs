@@ -33,6 +33,7 @@ pub mod request;
 pub mod response;
 pub mod route;
 pub mod secret;
+pub mod session;
 
 #[cfg(target_arch = "wasm32")]
 mod entry;
