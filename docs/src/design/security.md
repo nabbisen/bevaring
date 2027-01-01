@@ -21,7 +21,9 @@ see it; later, the credentials of connected systems and the audit record.
 | A member of tenant A | Read tenant B by changing an address or an identifier | A tenant scope exists only for an active membership; every statement is keyed by the tenant; the refusal is the same "not found" as for something that does not exist |
 | A member with a narrow account scope | Read an account that is not theirs | The account scope is applied in the same statements as the tenant key |
 | A member whose role lacks a permission | Open a page of that permission | The use case requires the permission; the refusal names what is missing |
-| A web page on another site, open in the developer's browser | Read the local demonstration through that browser, or make it act | Development sign-in needs a key, held in a cookie that the browser does not send with a request another site makes by itself; the local server offers such a page no debugger and no data explorer; there is no state-changing request yet. See [The local development server](#the-local-development-server) |
+| A web page on another site, open in the developer's browser | Read the local demonstration through that browser, or make it act | A session needs a key to be started, and its cookie is one that the browser does not send with a request another site makes by itself; a `POST` that a browser says comes from elsewhere is refused before its body is read; the local server offers such a page no debugger and no data explorer. See [The local development server](#the-local-development-server) |
+| A page of another server on the same host, open in the developer's browser | Make the browser post here, with the cookie | The browser says that the request comes from another origin, and the `POST` is refused. The one form that exists, that of sign-in, needs the key |
+| A body that is large, or is no form | Fill the Worker's memory, or have it read as something else | The count while the body is read, and one strict grammar. There is no rate limit yet |
 | Another program, another local server or another user on the developer's machine | Read the local demonstration | Not defended, and said so: see [the limits of the local server](#what-the-key-does-not-do) |
 | Text from a source system | Inject markup or script into a page | The renderer escapes text and attributes; the content security policy allows no script |
 | A dependency | Bring in a vulnerability, a licence problem, or code from an unknown place | Lock files, pinned versions, the `deny` gate, checked registry sources |
@@ -36,7 +38,9 @@ established.
 | Step | What it guarantees | Refusal |
 |---|---|---|
 | 1. Language | The language of the response is known before anything can fail, so that every refusal is in the reader's language | never refuses |
-| 2. Method | Only `GET` and `HEAD` reach the next step | 405, with the header `Allow: GET, HEAD` |
+| 2. Method | Only `GET`, `HEAD` and `POST` reach the next step | 405, with the header `Allow: GET, HEAD, POST` |
+| 2a. The head of a `POST` | A browser does not say that the request comes from another origin; the body is named as a form; its stated length is not above 16 KiB. Nothing of the body is read before | 403, 415, 413 or 400 |
+| 2b. The body of a `POST` | At most 16 KiB are taken, counted while they arrive, and read as a form by one grammar | 413, or 400 |
 | 3. Authentication | A signed-in person exists | 403 "Sign-in required", identical for every address |
 | 4. Route | The address is the one canonical address of a page | 404 |
 | 5. Authorization | The person has an active membership in the tenant the address names; the result is a tenant scope | 404, the same as for a tenant that does not exist |
@@ -46,9 +50,17 @@ established.
 
 Authentication comes before the route on purpose: a request without a
 signed-in person is answered identically for every address, and so cannot
-find out which addresses exist. One address is answered before anybody is
-signed in: the address of sign-in itself. It is answered only to a request
-that presents the key, and refused like every other address otherwise.
+find out which addresses exist.
+
+**The addresses that are answered without a session** are a list, and it
+has one entry: the address of sign-in, `/auth/development`, for a `GET`,
+`HEAD` or `POST` that presents the key, at a loopback host, in the local
+environment with development sign-in configured. Without one of these it is
+refused like every other address.
+
+A `GET` or `HEAD` takes the steps from 3 on with the ports that read and
+has no way to change anything. A `POST` takes them with the ports that
+change. No address but that of sign-in takes a form yet.
 
 Two answers are given before the steps begin. The same code builds them,
 with the same headers and a log record:
@@ -78,13 +90,15 @@ Decided in [ADR 0007](../adr/0007-authentication-by-openid-connect.md).
 
 - **Built:** development sign-in, for the local environment only. The
   tool that starts the local server chooses a demonstration user and
-  makes a key for that one run; opening the link it prints signs the
-  browser in. A request is signed in only when all of these hold:
+  makes a key for that one run; the link it prints opens a page whose
+  button sends the key and starts a session on the server. A request is
+  signed in only when all of these hold:
 
   1. the environment is `local`;
   2. development sign-in is configured, with a user and a key;
   3. the request was sent to a loopback host; and
-  4. the request presents the key, in the cookie that sign-in set.
+  4. the request holds the cookie of a session that was started with that
+     key, has not ended and has not expired, of a user who is active.
 
   [The local development server](#the-local-development-server) says what
   this protects against and what it does not.
@@ -92,10 +106,19 @@ Decided in [ADR 0007](../adr/0007-authentication-by-openid-connect.md).
   refused as a whole. A development user or key in any other environment,
   a user without a key, a key without a user, a key that is too short:
   each makes the Worker answer every request with 500.
-- **Built:** the user of development sign-in is looked up in the
-  directory on every request. A user who is not active there is not
-  signed in; the page says so to the holder of the key and to nobody
-  else.
+- **Built:** sessions on the server
+  ([ADR 0014](../adr/0014-sessions-on-the-server.md)). The token of a
+  session is 256 bits from the random source of the runtime. The cookie
+  holds it, and the database holds only an HMAC-SHA-256 of it under the key
+  of the run, so that a token of another run opens nothing. A session lives
+  twelve hours from its start. Signing in again ends the session the
+  browser came with, in the same batch. The person of a session is looked
+  up in the directory on every request; a user who is not active there is
+  not signed in, and no session is started for them. The page of the link
+  says so to the holder of the key and to nobody else.
+- **Not built yet:** signing out. It comes next. Until then a session ends
+  by its lifetime, by the next sign-in of that browser, when the
+  demonstration data is loaded again, or when the server stops.
 - **Built**, for milestone 0.2.0: every page says first that the
   environment is for demonstration, that sign-in here does not protect
   data as a real service does, and that real customer data must not be
@@ -103,8 +126,6 @@ Decided in [ADR 0007](../adr/0007-authentication-by-openid-connect.md).
   the notice there without a condition; its page tests and the `e2e`
   gate hold that no page is without it. It stays for as long as an
   environment has no real sign-in.
-- **Milestone 0.2.0:** sessions on the server, begun by development
-  sign-in, with the first request that changes something.
 - **Milestone 0.4.0:** sign-in through OpenID Connect, which then begins
   a session everywhere but on a developer's machine, and the session
   cookie in its hosted form (`Secure`, the `__Host-` prefix).
@@ -160,13 +181,20 @@ Their headers are in `public/_headers`.
 
 ## Input
 
-- **Built.** No request changes anything on the server. `POST` and every
-  other method are refused before anything is read. What a request can
-  change is in the browser, and it is two cookies. `lang` with a supported
-  language is remembered there, also when another site links to such an
-  address; it chooses the language of the pages and nothing else. The
-  address of development sign-in, asked with the key, sets the cookie that
-  holds the key.
+- **Built.** One request changes something on the server: the form of
+  sign-in, by `POST`, which starts a session. `GET` and `HEAD` change
+  nothing there. What a request can change in the browser is two cookies.
+  `lang` with a supported language is remembered there, also when another
+  site links to such an address; it chooses the language of the pages and
+  nothing else. The form of sign-in sets the cookie of the session.
+- **Built.** A `POST` is refused from its head before anything of its body
+  is read: a browser says it comes from another origin
+  (`Sec-Fetch-Site`), the `Content-Type` does not name a form, or the
+  stated length is above 16 KiB. The body is counted while it is read, so
+  that a length that was not stated, or stated falsely, does not decide.
+  The form is read by one grammar, without repair: bytes that are not
+  UTF-8, a field twice, an incomplete escape are refused. A form holds the
+  fields of its address and no other.
 - **Built.** A path is parsed into a typed route. A page has exactly one
   address; a trailing slash, another letter case or an extra segment is
   not that page. Identifiers must be canonical UUIDs; slugs must be valid
@@ -180,7 +208,7 @@ Their headers are in `public/_headers`.
 | Cookie | Holds | Where |
 |---|---|---|
 | `bevaring_locale` | A language tag | Every environment; `Secure` outside the local one |
-| `bevaring_dev_key_PORT` | The key of development sign-in for the local server on that port. A server that is addressed without a port uses the name without the port, `bevaring_dev_key` | The local environment only; it lasts as long as the browser session, and is worth nothing once the server stops |
+| `bevaring_session_PORT` | The token of a session of the local server on that port, 64 characters of `0` to `9` and `a` to `f`. A server that is addressed without a port uses the name without the port, `bevaring_session` | The local environment only; it lasts as long as the browser session. It opens nothing once the session has ended or expired, or the server stops |
 
 - **Built.** A header that is not text, or a cookie of another
   application on the same host, never costs a request its own values:
@@ -189,10 +217,10 @@ Their headers are in `public/_headers`.
   is what a browser sends to the local server. When a client sends two
   fields, the runtime joins them with a comma, and a cookie next to the
   comma is no longer read as it was sent: such a client may find itself
-  not signed in. It is never signed in without the key.
-- **Milestone 0.2.0, before the first form:** anti-forgery tokens bound
-  to the session, limits on size and content type, and typed validation
-  with errors shown next to their fields.
+  not signed in. It is never signed in without the token of a session.
+- **Milestone 0.2.0, with the first form of a signed-in page:**
+  anti-forgery tokens bound to the session, and typed validation with errors
+  shown next to their fields.
 
 ## Errors and logs
 
@@ -220,8 +248,10 @@ Their headers are in `public/_headers`.
   the short name of an organization and the identifier of an account,
   and without the query. The line goes to the terminal that started the
   server and into no file. The gate fails if such a line holds a query.
-- **Milestone 0.2.0:** audit events, written in the same atomic batch as
-  the change they describe ([SEC-AUD](../requirements/security.md)).
+- **Built**, for sessions: audit events, written in the same atomic batch
+  as the change they describe ([SEC-AUD](../requirements/security.md)),
+  with the reference of the request that made them.
+- **Milestone 0.2.0:** audit events of the changes of a tenant's records.
 
 ## Configuration and secrets
 
@@ -242,9 +272,10 @@ Their headers are in `public/_headers`.
   only is a rule of the project, and nothing the Worker can check; this
   keeps one mistaken command from publishing the configuration.
 - **Built.** A value of the configuration is never printed. A text that
-  is the key, or may be the key, is held in a type of its own, whose
-  debug form never shows it: the key of the configuration, what a request
-  presents as the key, and the cookie that carries it. A request as a
+  is the key or a session token, or may be one, is held in a type of its
+  own, whose debug form never shows it: the key of the configuration, what
+  a request presents as the key, the token of a request, the cookie that
+  carries a new one, and the form that is read from a body. A request as a
   whole has a debug form that would show its address and its cookies, so
   product code formats no value in its debug form at all. The `policy`
   gate reads the sources for it.
@@ -278,7 +309,7 @@ because that command cannot switch off everything that has to be off:
 | A debugger, on a port of its own and behind the port of the application | A client of the debugger is inside the Worker without sign-in, where the key and the database are. Every program of the machine, and a page of any other local server, could be that client |
 | An explorer of the local database and a store of captured requests, on the port of the application | A second way to the local data that does not pass sign-in |
 | A registry that announces the server to other local servers | One more open port, for something that is not used |
-| A log file of its own, kept for 30 days outside the working copy | A message about a request that failed names the address of the request, and the address of sign-in carries the key |
+| A log file of its own, kept for 30 days outside the working copy | A message about a request that failed names the address of the request, and the address of the page of sign-in carries the key |
 | Watching the files of the Worker, and loading them again when one changes | A server that changes under a running session is harder to reason about than one that does not, and the file with the key is gone by then. The server serves what was built when it started |
 | A request to the platform, at the first start, for a description of the client, kept in a file | No page uses the description. Starting the local server sends nothing anywhere |
 
@@ -296,7 +327,8 @@ What the server is, then:
 - It listens on `127.0.0.1` and on no other address, with four listeners:
   the port of the application, and three that the runtime keeps for its
   own parts on ports it chooses. None of the four serves a page of a
-  tenant to a request without the key, and none accepts a debugger.
+  tenant to a request without a session of the run, which only the key can
+  start, and none accepts a debugger.
 - It says that it is ready when the Worker has answered a request, and
   the tool prints the sign-in link only then. For that, the server asks
   the Worker for one page, as nobody. It is the first record of every
@@ -344,13 +376,16 @@ own defaults, the debugger among them, and no development sign-in.
   run; for these two files it was read in the code of the pinned
   version.
 
-### Sign-in by a key
+### Sign-in by a form
 
 `python3 -B tools/dev.py serve` makes a random key for that one run and
-prints a link that carries it. Opening the link answers with a redirect
-to the start page and a cookie that holds the key. From then on that
-browser is signed in as the chosen demonstration user, until the server
-stops.
+prints a link that carries it. Opening the link shows a page that says as
+whom the browser would sign in, with one button. Opening it changes
+nothing. The button sends the key in the body of a `POST`; the server
+starts a session, answers with a redirect to the start page and sets a
+cookie that holds the token of that session. From then on that browser is
+signed in as the chosen demonstration user, until the session ends or
+expires or the server stops.
 
 The link names the address the server listens on, `127.0.0.1`, and not
 `localhost`. That name also stands for another address of the machine,
@@ -370,20 +405,30 @@ make every check of an address worthless on its own:
 
 | A request from | Carries the cookie? | Result |
 |---|---|---|
-| A page on another site, by itself: a script, an image, a frame, a form that posts | No. The cookie is `SameSite=Lax`. | 403, the same for every address |
+| A page on another site, by itself: a script, an image, a frame | No. The cookie is `SameSite=Lax`. | 403, the same for every address |
+| A page on another site whose form posts | No. The cookie is `SameSite=Lax`, and the browser says where the request comes from | 403: refused by the head of the request, before the body is read |
 | A site that makes its own name point to the loopback address | No. The browser holds no cookie for that name. | 403; a loopback host is required as well |
 | The developer's browser, led to an address of the local server by a link, a redirect or a form on another site that opens the address as a page | Yes | The page is shown to the developer. The other site cannot read it: a browser keeps the documents of different origins apart, and the response headers forbid framing and loading from another origin. |
 
 ### What the key does not do
 
-**It does not keep the key from another server on the same machine.** A
-browser keeps cookies by host and not by port. It sends the cookie, and
-with it the key, to every server on `127.0.0.1` that it visits, whatever
-the port: to the development server of another project, for example.
-Whoever runs such a server can use the key for as long as Bevaring's
-local server runs. A page of such a server can also make the browser send
-requests to Bevaring that carry the cookie; in this version there is
-nothing to forge, because no request changes anything.
+**It does not keep a session from another server on the same machine.** A
+browser keeps cookies by host and not by port. It sends the cookie of a
+session to every server on `127.0.0.1` that it visits, whatever the port:
+to the development server of another project, for example. Whoever runs
+such a server receives the token of a session, and no longer the key. The
+token opens the pages of that person while the session lives; it cannot
+start a session, which needs the key. A page of such a server can make the
+browser send a request to Bevaring with the cookie; a `POST` of it is
+refused, because the browser says that it comes from another origin, and no
+form of a signed-in page exists yet. A local database holds fictional data
+only; that is the rule that bounds this.
+
+Such a server can also plant a cookie of its own in the browser, under the
+same name and a longer path, which the browser sends first. It opens
+nothing, and the person is then signed out. Signing in again does not help
+until the cookies of `127.0.0.1` are cleared. It is a nuisance and no way
+in.
 
 **It does not separate the programs or the users of one machine.** A
 program that runs with the developer's rights can read the local database
@@ -391,17 +436,20 @@ file directly, with or without a key. So can another user of the machine
 who may read the working copy: the local database is an ordinary file in
 it.
 
-**Requests that change something arrive with milestone 0.2.0.** They need
-an anti-forgery token bound to the session before the first of them
-exists; see [Input](#input).
+**Forms of signed-in pages arrive next.** They need an anti-forgery token
+bound to the session before the first of them exists; see [Input](#input).
 
 ### Where the key can be seen
 
 - In the terminal that started the server: the link. The runtime's tool
   may also print there the address of a request that it could not
   deliver.
-- In the history of the browser that opened the link, and in its cookies.
-- In every request of that browser to a server on `127.0.0.1`.
+- In the history of the browser that opened the link.
+- In the page that the link opens: in the field of its form that is not
+  shown, and in the links that change the language. The page is not stored
+  (`no-store`). The key stays in the address bar until the button is
+  pressed.
+- In the body of the form that the button sends. No body is logged.
 - In the private file that hands the key to the runtime, while the
   server starts. The file belongs to one run, and the tool removes it
   when the server is ready. A tool that is ended by force during the
@@ -410,14 +458,14 @@ exists; see [Input](#input).
   file that was left behind.
 - In the memory of the server's processes.
 
-It is in no argument of a process, in no environment of a process and in
-no log. The Worker records the pattern of a route and never a query, the
+It is in no cookie, in no argument of a process, in no environment of a
+process and in no log. The Worker records the pattern of a route and never a query, the
 runtime's own line about a request holds no query, the runtime's tool
 keeps no log file, and the end-to-end gate fails if any of that is not
 so.
 
-The cookie is named after the port, so that a browser stays signed in to
-several local servers at once.
+The cookie of a session is named after the port, so that a browser stays
+signed in to several local servers at once.
 
 ### What the runtime answers by itself
 
@@ -478,8 +526,8 @@ environment is built (milestone 0.4.0).
 
 | Control | Arrives with |
 |---|---|
-| Sessions, anti-forgery tokens, input validation for forms | 0.2.0 |
-| Audit events | 0.2.0 |
+| Signing out, anti-forgery tokens, validation of the fields of a signed-in person's forms | 0.2.0 |
+| Audit events of the changes of a tenant's records | 0.2.0 |
 | Limits of an import: size, rows, kind of file | 0.2.0 |
 | Webhook verification | the first connector (0.5.0) |
 | Quotas per tenant | open ([DEC-09](../requirements/open-decisions.md)); before a second tenant with real data shares a database |

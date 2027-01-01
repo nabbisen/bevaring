@@ -54,16 +54,20 @@ loop on one crate. The gates are what counts before a push.
 | `inactive` | Taro Endo | An inactive user | nothing: sign-in is refused, and the page says why |
 
 **Signing in.** When the server is ready, it prints a link. Open it in
-your browser: it signs that browser in and leads to the start page.
+your browser and press **Sign in**: that signs the browser in and leads to
+the start page. The browser then holds the token of a session in a cookie.
 
 - The link carries a key that is made for that one run. It works until
   the server stops; the next start prints another link.
+- A session lives twelve hours. It also ends when the same browser signs in
+  again, when the demonstration data is loaded again, and when the server
+  stops. There is no button to sign out yet.
 - The server signs in one user for its whole run. To change the user,
   stop it and start it with another `--as`.
 - To see two users side by side, start a second server with `--port` and
   open its link in the same browser. Each server has a cookie of its own.
-- Without the key the application shows no page: it answers "Sign-in
-  required" at every address. The stylesheet and the icon are public
+- Without a session the application shows no page: it answers "Sign-in
+  required" at every address, and only the key starts a session. The stylesheet and the icon are public
   files. The
   [security design](../design/security.md#the-local-development-server)
   says what the key protects against and what it does not.
@@ -272,7 +276,7 @@ The rules between the crates are in
 | The build of `worker-build` fails in a cryptography crate | A system copy of that library in another version is being picked up. `setup` already builds the bundled sources; run it instead of `cargo install` by hand. |
 | `dev: the Worker is not built` | Run `python3 -B tools/dev.py build`, or use `demo`. |
 | The server does not start: the port is in use | Another server is running. Stop it, or pass `--port`. |
-| A page shows "Sign-in required" locally | The browser is not signed in to this run of the server. Open the sign-in link that the server printed when it started; a link of an earlier run no longer works. Stay at the address of the link, `127.0.0.1`: a browser that is signed in there is not signed in at `localhost`. |
+| A page shows "Sign-in required" locally | The browser is not signed in to this run of the server, or its session has ended. Open the sign-in link that the server printed when it started and press **Sign in**; a link of an earlier run no longer works. Stay at the address of the link, `127.0.0.1`: a browser that is signed in there is not signed in at `localhost`. |
 | "The development user is not an active user in this database" | The local database is empty or was replaced. Run `python3 -B tools/dev.py seed`. With `--as inactive` this answer is the demonstration. |
 | The server prints no sign-in link | It could not start. The server says why, and the tool ends with a failure at once. A server that says nothing for two minutes is stopped by the tool. |
 | A change to the code does not show in the browser | The server serves what was built when it started. Run `python3 -B tools/dev.py build`, then start the server again and open the new link. |

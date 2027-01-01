@@ -28,8 +28,8 @@ offboarding).
 | 0.4.0 and later | Invitation, LifecycleRequest; Contact, SubscriptionContract, SyncCursor, ActionExecution, HealthSnapshot, DepartmentHandoff — each with the workflow that needs it |
 
 Of milestone 0.2.0, sessions and the audit events of the control plane
-exist as tables and changes of the store, with types for their identifiers
-and for the digest of a token. No request starts or ends a session yet.
+exist. Sign-in starts a session, and signing in again ends the one the
+browser came with. Nobody can sign out yet; that comes next.
 
 ## The chain
 

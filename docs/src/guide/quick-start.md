@@ -42,10 +42,10 @@ dev: Open this link to sign in as the demonstration user 'manager':
 dev: The link works until this server stops. Stop it with Ctrl+C.
 ```
 
-Open that link in your browser. It signs this browser in and takes you to
-the start page. Use the link as it is printed: it names the address the
-server listens on, and a browser that is signed in at `127.0.0.1` is not
-signed in at `localhost`.
+Open that link in your browser. The page says as whom you would sign in:
+press **Sign in**, and you are on the start page. Use the link as it is
+printed: it names the address the server listens on, and a browser that is
+signed in at `127.0.0.1` is not signed in at `localhost`.
 
 The link carries a key that is made anew every time the server starts.
 Without it, the application shows no page and answers "Sign-in required":
@@ -74,7 +74,8 @@ a fictional company, Sorano Systems.
 ## 4. See it as somebody else
 
 Stop the server with Ctrl+C and start it as another demonstration user.
-Each start prints a new sign-in link; the old one no longer works.
+Each start prints a new sign-in link; the old one no longer works. Open the
+new link and press **Sign in** again.
 
 ```sh
 python3 -B tools/dev.py serve --as csm
@@ -113,7 +114,13 @@ python3 -B tools/dev.py seed     # replace the data with fresh demonstration dat
 python3 -B tools/dev.py reset    # delete the local database
 ```
 
+Loading the data again signs everybody out: open the sign-in link of the
+running server again and press **Sign in**.
+
 ## If something does not work
 
-See the troubleshooting table of the
+There is no button to sign out yet; it comes next. A session ends when the
+server stops: nothing of one run opens anything in the next.
+
+For everything else, see the troubleshooting table of the
 [development guide](../project/development.md#troubleshooting).

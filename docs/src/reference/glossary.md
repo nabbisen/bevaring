@@ -44,7 +44,10 @@ interface uses.
 | **Data plane** | — | The records that belong to a tenant. |
 | **Cell** | — | One database that holds the data plane of a group of tenants. Designed, not built. |
 | **Development sign-in** | — | The only way to be signed in before milestone 0.4.0. It works on a developer's own machine only, for the browser that opened the sign-in link of the running server. |
-| **Sign-in link** | — | The link the local server prints when it starts. It carries a key that is made for that one run. |
+| **Sign-in link** | — | The link the local server prints when it starts. It carries a key that is made for that one run, and opens the page whose button signs the browser in. |
+| **Session** | — | One sign-in of one person, kept on the server. It ends when it is ended or when its lifetime has passed. |
+| **Session token** | — | The 256 random bits that name a session to the server. The cookie of the browser holds them, and nothing else does. |
+| **Token digest** | — | An HMAC-SHA-256 of a session token under the key of the run: what the database holds instead of the token. |
 
 ## The project
 

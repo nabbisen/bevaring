@@ -7,10 +7,10 @@ on every developer remembering it on every line.
 
 **What is built.** Version 0.1.0 reads a tenant's data through requests
 and does nothing else with it: there is no object storage, no queue and no
-background job. The store can apply a change to the sessions of the
-control plane, with its audit event, and no request does yet: no statement
-changes anything of a tenant. Layers 1, 2, 3 and 5 are built for exactly
-that. Each layer says below what is still designed and not built.
+background job. One request applies a change: sign-in, which starts a
+session in the control plane with its audit event. No statement changes
+anything of a tenant. Layers 1, 2, 3 and 5 are built for exactly that.
+Each layer says below what is still designed and not built.
 
 ## The model
 

@@ -96,15 +96,17 @@ recorded:
 
 ## Addresses
 
-- **A page has one address.** There are no aliases, and no address
-  redirects to another.
+- **A page has one address.** There are no aliases, and no page redirects
+  to another. The one redirect answers the form of sign-in: it leads to the
+  start page, so that a reload does not send the form again.
 - Addresses are built in one module of the `ui` crate and parsed in one
   module of the gateway. A test follows every link of every page back
   through the parser.
 - The address carries the state of a view. The language choice is a
   query parameter; filters, sort order and pages will be.
 - The language links of a page lead to the same page in the other
-  language. This holds for a refusal too: it keeps the address that was
+  language. Those of the page that offers to sign in keep the key of its
+  address. This holds for a refusal too: it keeps the address that was
   asked for. An answer that is at no address of the site, such as the
   one for an address that is no page, offers the start page in the other
   language.
@@ -145,8 +147,12 @@ only is part of the pilot preparation (milestone 0.5.0).
 | Start | `/` | The organizations of the signed-in person, each with their role. An organization whose pages the role cannot open is listed without a link, and says so. |
 | Accounts | `/t/{organization}/accounts` | The accounts in the person's scope, with the state of the signal and the two counts behind it |
 | Account | `/t/{organization}/accounts/{account}` | The signal with its explanation and evidence, and the timeline of touchpoints grouped by day |
-| Signed in | `/auth/development` | In the local environment only, and only for a request that presents the key: says that the browser is signed in, and leads to the start page. A browser follows the redirect and does not show it. |
+| Sign in | `/auth/development` | In the local environment only, and only for a request that presents the key: says as whom the browser would sign in, with one button. The button posts the form to the same address; the answer is a redirect to the start page, which a browser follows and does not show. |
 | Refusals and errors | any | Not found; sign-in required; access denied; method not allowed; bad request; temporarily unavailable; something went wrong |
+
+The page that offers to sign in is the one page with a form. The form
+posts, holds one field that is not shown and one button, and needs no
+script. Opening the page changes nothing; only the button does.
 
 How to read them is described for users in
 [Reading the pages](../guide/reading-the-pages.md).
@@ -176,6 +182,6 @@ use case result ──► page model ──► render(frame) ──► document
 
 ## Not built yet
 
-Forms and their error handling, filters, sorting and paging (0.2.0 and
-0.3.0); the reader's time zone (DEC-19); visual presentation of evidence
+A button to sign out, forms that a person fills in and their error handling,
+filters, sorting and paging (0.2.0 and 0.3.0); the reader's time zone (DEC-19); visual presentation of evidence
 (DEC-11).

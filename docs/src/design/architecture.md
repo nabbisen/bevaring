@@ -74,7 +74,8 @@ connector, are expected later and do not exist yet
 ```text
 browser ── GET /t/{tenant}/accounts/{id}?lang=ja ──► gateway
   1. locale: query parameter, then cookie, then Accept-Language, then English
-  2. method: only GET and HEAD continue
+  2. method: GET and HEAD continue here, POST takes the two steps below,
+     and anything else ends here
   3. authenticate: resolve the principal (who is asking), or refuse;
      only the address of sign-in is answered before, to the holder of the key
   4. route: parse the path into a typed route; unknown paths end here
@@ -113,12 +114,40 @@ Three properties of this flow are structural:
 
 ## A state-changing request
 
-State changes arrive as HTML form posts. They are planned for milestone
-0.2.0 and follow one pattern:
+State changes arrive as HTML form posts. One is built: sign-in by the form
+of the page that the sign-in link opens. It starts a session. Signing out
+comes next.
+
+A `POST` is decided in two steps, and a body is read only after the first
+has admitted it:
+
+```text
+browser ── POST /auth/development ──► gateway
+  from the head, before anything of the body is read:
+    1. method: GET, HEAD or POST
+    2. origin: the browser does not say that the request comes from another
+       one (no Sec-Fetch-Site, or exactly "same-origin")
+    3. body: named as a form, and its stated length is not above 16 KiB
+  from the body, counted while it is read and refused above 16 KiB:
+    4. form: read strictly; what it cannot read is refused, not repaired
+    5. who: the holder of the key, at the address of sign-in; otherwise the
+       person of the session, or refuse
+    6. fields: the key and nothing else. No other address takes a form yet:
+       405 for a page, 404 for no page
+    7. change: one atomic batch with its audit events. It starts a session
+       and ends the one the browser came with
+    8. answer: 303 to the start page, with the cookie of the new session
+```
+
+Each step gives the next a value that only it can make, so that no request
+is answered, and no body read, without the steps before. The function that
+answers `GET` and `HEAD` is bound to the ports that read and has no way to
+change anything.
+
+The changes of a signed-in person follow one pattern, from signing out on:
 
 1. The form carries an anti-forgery token bound to the session.
-2. The gateway validates the content type, the size and every field, and
-   builds a typed command.
+2. The gateway validates every field and builds a typed command.
 3. The use case checks the permission, applies the domain transition in
    `core`, and writes the new records **and the audit event in one atomic
    batch**. A change without its audit event cannot be committed.
@@ -165,7 +194,8 @@ use case ──► port (trait; of the data plane, takes a TenantScope)
               ├─ D1       in the Worker: binds parameters, calls D1
               └─ SQLite   in native tests: the same statements, the same rows
             ChangeDatabase (trait: apply a Change as one atomic unit)
-              └─ SQLite   in native tests; D1 runs none until unit 002-03
+              ├─ D1       in the Worker: one call of D1's batch
+              └─ SQLite   in native tests: the same statements in one transaction
 ```
 
 - A **statement** is a named constant in the catalogue, and only reads. A
@@ -226,12 +256,17 @@ localized page, and never shows an internal detail:
 | Situation | Status | The person sees |
 |---|---|---|
 | Not signed in | 403 | That sign-in is required. The answer is the same for every address. When sign-in exists (0.4.0), this becomes a redirect to it. |
-| A method other than `GET` or `HEAD` | 405 | That the method is not allowed; the header `Allow` names the two that are |
-| A request that cannot be read | 400 | That the request could not be understood, with a reference |
+| A method other than `GET`, `HEAD` or `POST` | 405 | That the method is not allowed; the header `Allow` names the three that are |
+| A `POST` of a signed-in person to a page, which takes no form | 405 | The same, with `Allow: GET, HEAD` |
+| A request that cannot be read, a body that cannot be read, or a form that the reader refuses | 400 | That the request could not be understood |
+| A `POST` that a browser says comes from another origin | 403 | The same |
+| A body of a `POST` that is not named as a form | 415 | The same |
+| A body of a `POST` above 16 KiB, by its stated length or by count | 413 | The same |
 | Unknown route, unknown tenant, or a record outside one's tenant or account scope | 404 | "Not found". The cases are indistinguishable on purpose. |
 | A member's role lacks the permission | 403 | Which permission is missing, in plain words |
 | Invalid input (from 0.2.0) | 422 | The form again, with the error next to its field |
 | A dependency failed | 503 | That the service is unavailable, with a reference |
+| A change whose outcome is not known, because the database did not answer it | 503 | The same. No cookie is set |
 | A defect, or an unusable configuration | 500 | An apology, with a reference |
 
 The reference is the correlation identifier of the request. It is in the
