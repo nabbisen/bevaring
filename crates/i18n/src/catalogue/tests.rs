@@ -190,6 +190,7 @@ fn phrases_contain_their_values_in_both_languages() {
         );
         assert!(messages.rule_version("support.rule", 7).contains('7'));
         assert!(messages.signed_in_as("Aiko").contains("Aiko"));
+        assert!(messages.will_sign_in_as("Aiko").contains("Aiko"));
         assert!(messages.data_stale_warning(9, "X").contains('9'));
         assert!(messages.error_reference("abc-123").contains("abc-123"));
         assert!(

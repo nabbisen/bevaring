@@ -23,6 +23,10 @@ impl Phrases for English {
         format!("Signed in as {name}")
     }
 
+    fn will_sign_in_as(&self, name: &str) -> String {
+        format!("You will be signed in as {name}.")
+    }
+
     fn accounts_caption(&self, count: usize) -> String {
         format!("Accounts you can see ({count})")
     }

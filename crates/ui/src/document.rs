@@ -4,7 +4,7 @@ use bevaring_core::access::TenantRef;
 use bevaring_i18n::{Locale, catalogue};
 use leptos::prelude::*;
 
-use crate::links::{self, Href};
+use crate::links::{self, Href, SignInKey};
 
 #[cfg(test)]
 mod tests;
@@ -28,7 +28,7 @@ impl Document {
 }
 
 /// Where a page is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy)]
 pub enum Place<'a> {
     /// At this address. The language links lead to the same address, and
     /// the navigation marks it when it is one of its targets.
@@ -37,6 +37,10 @@ pub enum Place<'a> {
     /// or to a request before anything is known about it. The language
     /// links lead to the start page, and the navigation marks nothing.
     Nowhere,
+    /// At the address of the page that offers to sign in, which holds the
+    /// key of the run. The language links keep the key, and the navigation
+    /// marks nothing.
+    SignIn(SignInKey<'a>),
 }
 
 /// What every page needs besides its own content.
@@ -83,7 +87,8 @@ pub(crate) fn render(frame: &Frame<'_>, title: &[&str], main: impl IntoView) -> 
         let items = targets
             .into_iter()
             .map(|(href, label)| {
-                let current = (frame.place == Place::At(&href)).then_some("page");
+                let current =
+                    matches!(frame.place, Place::At(here) if *here == href).then_some("page");
                 view! {
                     <li>
                         <a href=href.to_string() aria-current=current>
@@ -115,18 +120,19 @@ pub(crate) fn render(frame: &Frame<'_>, title: &[&str], main: impl IntoView) -> 
         .map(|name| view! { <p class="who">{messages.signed_in_as(name)}</p> });
 
     let home = links::home();
-    let here = match frame.place {
-        Place::At(href) => href,
-        Place::Nowhere => &home,
-    };
     let languages = Locale::ALL
         .into_iter()
         .map(|locale| {
             let current = (locale == frame.locale).then_some("true");
+            let address = match frame.place {
+                Place::At(here) => here.in_locale(locale),
+                Place::Nowhere => home.in_locale(locale),
+                Place::SignIn(key) => key.page_in_locale(locale),
+            };
             view! {
                 <li>
                     <a
-                        href=here.in_locale(locale)
+                        href=address
                         lang=locale.tag()
                         hreflang=locale.tag()
                         aria-current=current

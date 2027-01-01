@@ -1,7 +1,7 @@
 //! Helpers shared by the tests of the pages: sample data, and the rules
 //! every page must follow whatever it shows.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use bevaring_core::access::TenantRef;
 use bevaring_core::account::Account;
@@ -172,7 +172,68 @@ pub(crate) fn main_text(html: &Html) -> String {
 }
 
 /// Checks the rules that hold for every page, and returns the parsed page.
+/// No page holds a form, except the one that is checked with
+/// [`check_sign_in`].
 pub(crate) fn check(document: &Document, locale: Locale) -> Html {
+    let html = check_rules(document, locale);
+    assert!(select(&html, "form").is_empty(), "a page holds a form");
+    html
+}
+
+/// Checks the page that offers to sign in: every rule of every page, and
+/// that it holds exactly one form, which sends the key to the address of
+/// sign-in by `post` and holds nothing but that field and its button.
+pub(crate) fn check_sign_in(document: &Document, locale: Locale) -> Html {
+    let html = check_rules(document, locale);
+
+    let attributes = |element: ElementRef<'_>| -> BTreeMap<String, String> {
+        element
+            .value()
+            .attrs()
+            .map(|(name, value)| (name.to_owned(), value.to_owned()))
+            .collect()
+    };
+    let map = |pairs: &[(&str, &str)]| -> BTreeMap<String, String> {
+        pairs
+            .iter()
+            .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
+            .collect()
+    };
+
+    let forms = select(&html, "form");
+    assert_eq!(forms.len(), 1, "the page holds exactly one form");
+    assert_eq!(
+        attributes(forms[0]),
+        map(&[("action", links::DEVELOPMENT_SIGN_IN), ("method", "post")])
+    );
+
+    // A hidden field and a button, and nothing else: no other element and
+    // no text of its own.
+    let inside: Vec<ElementRef<'_>> = forms[0].children().filter_map(ElementRef::wrap).collect();
+    let [field, button] = inside[..] else {
+        panic!("the form holds {} elements", inside.len());
+    };
+    assert_eq!(field.value().name(), "input");
+    let mut field_attributes = attributes(field);
+    let key = field_attributes.remove("value").unwrap_or_default();
+    assert!(!key.is_empty(), "the field sends no key");
+    assert_eq!(
+        field_attributes,
+        map(&[("name", links::SIGN_IN_KEY_PARAMETER), ("type", "hidden")])
+    );
+    assert_eq!(button.value().name(), "button");
+    assert_eq!(attributes(button), map(&[("type", "submit")]));
+    assert!(!text(button).is_empty(), "the button has no name");
+    assert_eq!(joined_text(forms[0]), joined_text(button));
+
+    // No control of the page stands outside the form.
+    assert_eq!(select(&html, "input, button, select, textarea").len(), 2);
+
+    html
+}
+
+/// The rules of every page, forms apart.
+fn check_rules(document: &Document, locale: Locale) -> Html {
     let raw = document.as_str();
 
     // A complete document without anything a browser would execute.
@@ -267,7 +328,7 @@ pub(crate) fn check(document: &Document, locale: Locale) -> Html {
         resources,
         [("stylesheet", links::STYLESHEET), ("icon", links::ICON)]
     );
-    assert!(select(&html, "style, script, iframe, object, embed, img, form").is_empty());
+    assert!(select(&html, "style, script, iframe, object, embed, img").is_empty());
     for element in select(&html, "*") {
         for (name, _) in element.value().attrs() {
             assert!(

@@ -185,12 +185,16 @@ texts! {
         "You are signed in on this development server.",
         "この開発サーバーにサインインしました。";
     continue_to_start: "Continue to the start page", "最初のページへ進む";
+    sign_in_title: "Sign in to this demonstration", "このデモ環境にサインイン";
+    sign_in_button: "Sign in", "サインイン";
 }
 
 /// The texts of the interface that take values.
 pub trait Phrases {
     /// Who is signed in.
     fn signed_in_as(&self, name: &str) -> String;
+    /// Who a press of the button of the sign-in page signs in.
+    fn will_sign_in_as(&self, name: &str) -> String;
     /// The caption of the account table, with the number of accounts.
     fn accounts_caption(&self, count: usize) -> String;
     /// The notice about support tickets that are linked to no account.

@@ -24,6 +24,7 @@ mod document;
 mod error;
 mod home;
 mod parts;
+mod sign_in;
 mod signed_in;
 
 pub mod links;
@@ -36,4 +37,5 @@ pub use account_list::{AccountListPage, AccountListRow};
 pub use document::{Document, Frame, Place};
 pub use error::{ErrorKind, ErrorPage, SignInHelp};
 pub use home::HomePage;
+pub use sign_in::SignInPage;
 pub use signed_in::SignedInPage;

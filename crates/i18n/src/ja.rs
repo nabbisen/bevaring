@@ -10,6 +10,10 @@ impl Phrases for Japanese {
         format!("{name} としてサインイン中")
     }
 
+    fn will_sign_in_as(&self, name: &str) -> String {
+        format!("{name} としてサインインします。")
+    }
+
     fn accounts_caption(&self, count: usize) -> String {
         format!("閲覧できるアカウント({count} 件)")
     }
