@@ -143,7 +143,10 @@ itself:
 
 The button posts a form. The answer sends the browser to the start page,
 signed in. A link that carries no key or a wrong one is refused as it is
-today.
+today, for a browser that is not signed in. A person who is signed in is
+told that there is no such page. (The second sentence was added on
+2027-01-01, by the owner's decision: see the table of addresses under
+[Sessions](#sessions).)
 
 **Being signed in.** Every page names the person, as today, and has a
 button "Sign out" next to the name.
@@ -409,7 +412,7 @@ they do not, the answer is the refusal that every address gives.
 
 | Address | The request | Answer |
 |---|---|---|
-| `GET /auth/development?key=…` | No key, or not the key of the run | 403 "Sign-in required", as every address |
+| `GET /auth/development?key=…` | No key, or not the key of the run | As every address. Nobody is signed in: 403 "Sign-in required". Somebody is: 404 "Not found" |
 | | The key; the development user is not an active user | 403 with the explanation that 0.1.0 gives for it. No button |
 | | The key; the directory cannot answer | 503 |
 | | The key; an active user | The page that offers to sign in, naming the person. Also for a browser that is signed in already |
@@ -419,6 +422,12 @@ they do not, the answer is the refusal that every address gives.
 | | Somebody is signed in | Check 5, then the batch. Whether the batch applied or another request ended the session a moment before: the cookie is removed, 303 to `/auth/signed-out` |
 | `GET /auth/signed-out` | Nobody is signed in | The page "You are signed out" |
 | | Somebody is signed in | 303 to the start page: the page would not be true |
+
+**Without the key the address of sign-in is an address like every
+other**, for `GET` and for `POST`. (Decided by the project owner on
+2027-01-01, with the handoff of U3. Until then the table said 403 for
+everybody, as 0.1.0 answers, and a person who was signed in and opened
+an old link was told "You are not signed in", which was not true.)
 
 Static files are served by the runtime, to everybody, as today.
 
