@@ -328,6 +328,14 @@ fn session_user(&self, digest: &TokenDigest, at: Timestamp)
 -> impl Future<Output = Result<Option<UserId>, PortError>>;
 ```
 
+**Corrected after the review, on 2027-01-01.** The comment above reads
+as if a session lived only while its user is active. The two are two
+conditions, as contract point 3 has them. A session **lives** when it has
+not been ended and its lifetime has not passed. `session_user` asks in
+addition whether its user is active; signing out does not, so the session
+of a person who is no longer active can still be ended. The development
+team saw the difference and wrote the comments of `ports.rs` this way.
+
 A new trait holds what changes:
 
 ```rust
@@ -809,6 +817,13 @@ and their sessions. After a change, every row of the other people is as
 it was. A test holds that the probes cover every reading statement and
 every change of the directory, as the test of the data plane does.
 
+**Added after the review, on 2027-01-01.** The changes of the proof come
+with the person's own tokens, and with one that no session has. A sign-in
+that comes with another person's token ends that person's session, on
+purpose (see [What the readings found](#what-the-readings-found)); "every
+row of the other people is as it was" is not said of it, and no probe
+asks it.
+
 The reason to build it now, although both planted defects of unit 003-01
 were caught by tests of meaning: those tests hold the statements that
 somebody thought of. This one holds every statement that is added later,
@@ -834,6 +849,16 @@ and after. None is ever committed.
 | l | In `session_start`, the second "new" with `?3` | The reader, for Batch. Contract point 6, for the two identifiers being one |
 | m | In `session_start`, the second event without `(s.session_id > ?5 OR ?5 > s.session_id)` | Contract point 8. The reader passes it |
 | n | In the migration, the `CHECK` of the token digest without the length in bytes; then, alone, the `CHECK` of the detail without `detail = json(detail)` | The schema test of each |
+
+**Corrected after the review, on 2027-01-01.** Row `l` named the wrong
+case of point 6, and the development team found it. With `?3` in the
+second "new", every sign-in of an active user fails, whatever its
+identifiers are: the first event has just been written, and the second
+"new" tries to write it again. So the case of the two identifiers being
+one cannot tell the defect from the text as it should be. The case that
+does is a second identifier that exists already, for a user who is not
+active: the batch must fail and, with the defect, changes nothing and
+says so. The defect fails the reader for Batch, and point 6 by that case.
 
 ## Module boundaries and constraints
 

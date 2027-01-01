@@ -10,7 +10,7 @@ can be built and reviewed alone.
 | Unit | Handoff | Depends on | State |
 |---|---|---|---|
 | 002-01 | [The notice of the environment](./01-the-notice-of-the-environment.md) | — | **Approved** on 2026-12-30 in its first round, as built at `ccdefe2` |
-| 002-02 | [A change and its audit event](./02-a-change-and-its-audit-event.md): migration `0002`, the statements that change, the batch and the rules of the catalogue | [003-01](../003-the-foundation-after-its-first-reading/README.md) | Handed over on 2026-12-30 |
+| 002-02 | [A change and its audit event](./02-a-change-and-its-audit-event.md): migration `0002`, the statements that change, the batch and the rules of the catalogue | [003-01](../003-the-foundation-after-its-first-reading/README.md) | **Approved** on 2027-01-01 in its first round, as built at `78a9b1d` |
 | 002-03 | The pipeline for `POST`, sessions, the two addresses of sign-in. The binder for D1 learns to run a batch here, where the end-to-end gate runs it | 002-01, 002-02 | Not written yet |
 | 002-04 | The anti-forgery token, signing out, the pages of every refusal | 002-03 | Not written yet |
 
