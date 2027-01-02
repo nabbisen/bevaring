@@ -9,11 +9,16 @@
 > more detailed schedule that reaches beyond 0.9.0, and stated that
 > version 1.0.0 is released only by the owner's own clear decision.
 >
-> **What is authorized:** milestones 0.1.0 and 0.2.0. **Everything else
-> is a proposal**: milestones 0.3.0 to 0.12.0, the order of work inside
-> 0.2.0 to 0.5.0, the cycle of a milestone, and the section on 1.0.0,
-> whose rule is the owner's. Until a milestone is marked *Authorized*, no
-> work on it starts.
+> On the same day the owner reviewed that revision and authorized it as
+> the schedule, authorized milestone 0.3.0, confirmed the wording of exit
+> criterion 12 of milestone 0.2.0, and authorized a measurement on the
+> real platform before milestone 0.4.0.
+>
+> **What is authorized to be worked on:** milestones 0.1.0, 0.2.0 and
+> 0.3.0. **The milestones 0.4.0 to 0.12.0 are reviewed and not
+> authorized**: until a milestone is marked *Authorized*, no work on it
+> starts. The milestones after the pilot are outlines, and their order is
+> decided again when the pilot has been evaluated.
 
 Bevaring is schedule-first. This roadmap is the schedule: an **ordered
 list of milestones**. Each milestone has a purpose, a scope, what it
@@ -34,7 +39,7 @@ order is decided again when the pilot has been evaluated.
 |---|---|---|---|---|
 | **0.1.0** | Foundation | Run the product locally and see one explained signal on demonstration data, in Japanese and English | Architect | **Released** on 2026-12-30, as the tag `0.1.0`, with the owner's authorization |
 | **0.2.0** | Evidence in | Import accounts and support tickets, see them on the timeline with their origin, and correct what could not be matched | Development team | **Authorized** on 2026-12-29. In progress: its first two RFCs are accepted, and all of their units but the last are built. See [the order of its work](#020--evidence-in) |
-| **0.3.0** | Decide and act | Assess a signal, accept a recommendation, and track the action that follows | Development team | Proposed |
+| **0.3.0** | Decide and act | Assess a signal, accept a recommendation, and track the action that follows | Development team | **Authorized** on 2027-01-02. Its design begins while 0.2.0 is built; it is built after 0.2.0 |
 | **0.4.0** | Real users | Sign in with an identity provider, invite colleagues, and use a hosted environment | Development team | Proposed |
 | **0.5.0** | Pilot readiness | Run a pilot with a design partner on their real data, under agreed rules | Development team | Proposed |
 | — | [The pilot](#the-pilot) | A design partner works with Bevaring, and its value is measured | The owner and the partner | Not a milestone of building |
@@ -341,15 +346,20 @@ browser.
 12. A gate lays out every page in a browser, in both
     languages and at the widths of the
     [interface design](./docs/src/design/ui.md#narrow-windows-and-large-text),
-    and fails when a page scrolls sideways or breaks a word. Until it
+    and fails when a page scrolls sideways, when a word of Latin
+    letters or digits is broken, and when a Japanese heading is broken
+    inside a phrase in the browser that the gate runs. (Until 2027-01-02
+    this said "or breaks a word". Japanese text is broken between
+    characters by every browser, and only some can keep a phrase whole;
+    the owner confirmed the wording that a gate can hold.) Until it
     exists, the pages are measured by hand before each release; the
     first such look found defects that no test had seen
     ([validation record](./docs/src/design/validation.md), Run 5). The
     gate needs a browser where the gates run, which is a new
     dependency of continuous integration.
 
-**The order of work** (proposed on 2027-01-02). An RFC gets its number
-when it is written.
+**The order of work** (reviewed by the owner on 2027-01-02). An RFC gets
+its number when it is written.
 
 | | Work | Serves | State |
 |---|---|---|---|
@@ -411,7 +421,7 @@ evidence are built, before the pages of a signal are designed. DEC-13, a
 reviewer for exit criterion 4. DEC-06, the permissions of each role for
 assessing and for confirming an action.
 
-**The order of work** (proposed on 2027-01-02)
+**The order of work** (reviewed by the owner on 2027-01-02)
 
 | | Work | Serves |
 |---|---|---|
@@ -473,7 +483,7 @@ bring none. The owner's account on the platform, and who may deploy.
 DEC-09, the provisional targets that the measurements are compared with.
 DEC-19, how times are shown in the reader's time zone.
 
-**The order of work** (proposed on 2027-01-02)
+**The order of work** (reviewed by the owner on 2027-01-02)
 
 | | Work | Serves |
 |---|---|---|
@@ -536,7 +546,7 @@ whether content is read or only its description. DEC-07, the retention
 periods. DEC-04, whether storage in one country is required. DEC-09, the
 targets. DEC-03, the placement, decided again.
 
-**The order of work** (proposed on 2027-01-02)
+**The order of work** (reviewed by the owner on 2027-01-02)
 
 | | Work | Serves |
 |---|---|---|
@@ -923,32 +933,27 @@ reason arrives, the owner decides, and it takes the next free number.
 
 ## What the owner is asked to decide now
 
-Milestone 0.1.0 is released. Milestone 0.2.0 is authorized; its first
-RFC is built but for its last unit, and its second is built. Four things
-wait for the owner:
+Milestone 0.1.0 is released. Milestones 0.2.0 and 0.3.0 are authorized.
+Nothing blocks the work today. These wait for the owner, each at its
+point:
 
-1. **This roadmap, as revised on 2027-01-02**: the milestones 0.6.0 to
-   0.12.0 as outlines, the cycle of a milestone with upkeep as its first
-   unit, the order of work inside 0.2.0 to 0.5.0, and the section on
-   1.0.0. Reviewing it authorizes no milestone.
-2. **The authorization of milestone 0.3.0**, when the owner has reviewed
-   it. Planning runs one milestone ahead: the design of 0.3.0 can begin
-   while the team builds 0.2.0.
-3. **Exit criterion 12 of 0.2.0, one word of it.** It says that the gate
-   fails when a page "breaks a word". That can be held for a text whose
-   words stand between spaces. Japanese text is broken between
-   characters by every browser, and only some can keep a phrase whole
-   ([interface design](./docs/src/design/ui.md#narrow-windows-and-large-text)).
-   The architect proposes: the gate fails when a word of Latin letters
-   or digits is broken, and when a Japanese heading is broken inside a
-   phrase in the browser that the gate runs.
-4. **A measurement on the real platform before 0.4.0.** With workflow
-   first, two milestones are designed on platform behaviour that only a
-   hosted environment can show. A small probe would measure it while it
-   can still shape the design of ingestion: a program of its own, not the
-   product, with fictional data, run on the owner's account and removed
-   afterwards. The architect recommends it. It needs the owner's account,
-   and so the owner's decision.
+1. **The measurement on the real platform**, which the owner authorized
+   on 2027-01-02, needs the owner's account on the platform and the
+   owner's own hands for signing in to it. The architect prepares the
+   program and the steps; nothing is deployed before the owner has read
+   them.
+2. **A setting of the repository** for the documentation site (exit
+   criterion 11 of 0.2.0), which only the owner can change. It is needed
+   when that piece of work is reached.
+3. **Three decisions that 0.3.0 needs** before the pages of a signal are
+   designed: how search and the visual explanation of evidence are built
+   (DEC-11, the architect proposes), the permissions for assessing and
+   for confirming an action (DEC-06), and a reviewer for its exit
+   criterion 4 (DEC-13).
+4. **The authorization of milestone 0.4.0.** Planning runs one milestone
+   ahead, and 0.4.0 is planned: its scope, its exit criteria, its order
+   of work and the decisions it needs are above. It can be authorized
+   whenever the owner has reviewed it; its work starts after 0.3.0.
 
 The questions of the discovery track, above, are needed by the points
 named there.
@@ -968,3 +973,4 @@ named there.
 | 2026-12-30 | The development team read the foundation before building on it and found five things to correct. They are proposed as scope item 6 of 0.2.0 (RFC 003). Which gates run before a push was decided again (ADR 0016) | Proposal; not yet authorized |
 | 2026-12-30 | Scope item 6 of 0.2.0, the corrections of the foundation, is confirmed. RFC 003 is accepted, after each of its rules was tried on the files and the design was read by a reader that did not write it. The trial and the readings changed every one of the five corrections; the rule for the key of a statement was written four times, and is a grammar now | The project owner confirmed the scope item. The architect approved the design |
 | 2027-01-02 | The owner asked for a more detailed schedule that reaches beyond 0.9.0, and stated that 1.0.0 is released only by the owner's own clear decision. Added: the milestones 0.6.0 to 0.12.0 as outlines, the pilot as a step of its own, the milestones that wait for a reason, the cycle of a milestone, what is built to last, how the milestones realize the four pillars, and the order of work inside 0.2.0 to 0.5.0. The rule for 1.0.0 is recorded in ADR 0010 | The rule for 1.0.0 is the project owner's. Everything else is proposed by the architect and not authorized yet |
+| 2027-01-02 | The revision of this day is reviewed and authorized as the schedule. Milestone 0.3.0 is authorized. Exit criterion 12 of 0.2.0 says what a gate can hold for Japanese text. A measurement on the real platform before 0.4.0 is authorized | The project owner |
