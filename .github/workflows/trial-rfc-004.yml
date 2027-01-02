@@ -1,0 +1,30 @@
+# A trial for RFC 004, on a branch that is never merged.
+#
+# It asks three things of this runner: do the pinned files arrive with
+# their checksums, does the pinned browser start with its sandbox, and
+# does it lay out the trial's documents as a developer's machine does.
+name: Trial of RFC 004
+
+on:
+  pull_request:
+    paths:
+      - "tools/trial_rfc_004/**"
+      - ".github/workflows/trial-rfc-004.yml"
+
+# The workflow reads the repository and nothing else. It uses no secret.
+permissions:
+  contents: read
+
+jobs:
+  trial:
+    name: The pinned browser on the runner
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run the trial
+        run: python3 -I -B tools/trial_rfc_004/run.py --fetch --into "$RUNNER_TEMP/rfc-004"
