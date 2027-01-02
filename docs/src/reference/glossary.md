@@ -53,7 +53,7 @@ interface uses.
 
 | Term | Meaning |
 |---|---|
-| **Milestone** | A step of the roadmap with exit criteria. Before 1.0, a milestone is a minor version. |
+| **Milestone** | A step of the roadmap with exit criteria. Before 1.0, a milestone is a minor version, and 0.10.0 follows 0.9.0. Version 1.0.0 follows no number: the project owner decides it. |
 | **RFC** | The design of one piece of work, detailed enough to review and build. |
 | **Handoff** | One unit of work of an accepted RFC, written for the developer who builds it. |
 | **Decision record**, ADR | One decision that constrains many later changes, with its reasons. |
