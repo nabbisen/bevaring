@@ -365,7 +365,7 @@ its number when it is written.
 |---|---|---|---|
 | 1 | [RFC 002](./rfcs/accepted/002-changing-state-safely.md), changing state safely, in four units | Scope 1; criteria 4 (for the control plane), 7 and 10 | Units 1 to 3 are approved. Unit 4 was handed over on 2027-01-02 |
 | 2 | [RFC 003](./rfcs/accepted/003-the-foundation-after-its-first-reading.md), the corrections of the foundation, in one unit | Scope 6 | Approved |
-| 3 | **The pages in a browser, as a gate** | Criterion 12 | To be written next. It comes before the pages of the import, so that every new page is born under it: the pictures of one unit of RFC 002 showed two things that no test had seen |
+| 3 | [RFC 004](./rfcs/proposed/004-the-pages-in-a-browser-as-a-gate.md), the pages in a browser, as a gate | Criterion 12 | Proposed on 2027-01-02; it waits for the trial of what it assumes and for the owner's approval. It comes before the pages of the import, so that every new page is born under it: the pictures of one unit of RFC 002 showed two things that no test had seen |
 | 4 | **Sources, deliveries and freshness: the records.** What a source is, what a delivery is, the horizon per kind of data | Scope 3, its records | To be written. The import writes into these records |
 | 5 | **Import from CSV** | Scope 2; criteria 1, 2, 5, 9 and 10 | To be written. It rests on object storage and on a queue, used from Rust in the local runtime. Both are tried before the RFC is accepted, as the facts of RFC 002 were |
 | 6 | **Linking evidence to accounts** | Scope 4; criteria 3, 4 (for a tenant's records), 5 and 8 | To be written. It is the first change of a tenant's record, and owes the proof with two tenants |
